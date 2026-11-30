@@ -1,26 +1,34 @@
+# ── Environment & Secrets – NEVER commit these ──────────────────────────────
+.env
+.env.*
+*.env
+!.env.example
+frontend/.env
+frontend/.env.local
+backend/.env
+
+# Block all JSON by default, then whitelist known-safe files.
+*.json
+!package.json
+!package-lock.json
+
+# Firebase service account (belt-and-suspenders, even though *.json blocks it)
+firebase-service-account.json
+*-service-account.json
+
 # ── Node / Frontend ──────────────────────────────────────────────────────────
 frontend/node_modules/
 frontend/dist/
-frontend/.env
-frontend/.env.local
 
 # ── Python / Backend ─────────────────────────────────────────────────────────
 backend/__pycache__/
 backend/.venv/
 backend/venv/
-backend/.env
+backend/.pytest_cache/
+.pytest_cache/
 *.pyc
 *.pyo
 *.pyd
-
-# ── Secrets – NEVER commit these ─────────────────────────────────────────────
-*.json
-!package.json
-!vite.config.js
-
-# Firebase service account
-firebase-service-account.json
-*-service-account.json
 
 # ── OS / Editor ───────────────────────────────────────────────────────────────
 .DS_Store

@@ -15,7 +15,7 @@ app = Flask(__name__)
 # Allow requests from the Vite dev server and production frontend.
 # Restrict origins in production via the ALLOWED_ORIGINS env var.
 _origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173").split(",")
-CORS(app, origins=[o.strip() for o in _origins])
+CORS(app, origins=[o.strip() for o in _origins if o.strip()])
 
 
 # ── Global error handlers ────────────────────────────────────────────────────
@@ -48,5 +48,7 @@ def health():
 
 if __name__ == "__main__":
     port = int(os.getenv("PORT", 5000))
-    debug = os.getenv("FLASK_ENV", "development") == "development"
+    # Use FLASK_DEBUG=1 to enable debug mode (FLASK_ENV is deprecated since Flask 2.3).
+    # Never set FLASK_DEBUG=1 in production.
+    debug = os.getenv("FLASK_DEBUG", "0") == "1"
     app.run(host="0.0.0.0", port=port, debug=debug)
