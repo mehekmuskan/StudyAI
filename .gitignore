@@ -1,0 +1,29 @@
+# ── Node / Frontend ──────────────────────────────────────────────────────────
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.local
+
+# ── Python / Backend ─────────────────────────────────────────────────────────
+backend/__pycache__/
+backend/.venv/
+backend/venv/
+backend/.env
+*.pyc
+*.pyo
+*.pyd
+
+# ── Secrets – NEVER commit these ─────────────────────────────────────────────
+*.json
+!package.json
+!vite.config.js
+
+# Firebase service account
+firebase-service-account.json
+*-service-account.json
+
+# ── OS / Editor ───────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
