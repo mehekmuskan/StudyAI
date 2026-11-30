@@ -10,7 +10,7 @@ export default function App() {
   useEffect(() => {
     fetch('/api/health')
       .then((r) => r.json())
-      .then((d) => setApiStatus(d.status === 'ok' ? '✅ Backend connected' : '⚠️ Unexpected response'))
+      .then((d) => setApiStatus(d.success && d.data?.status === 'ok' ? '✅ Backend connected' : '⚠️ Unexpected response'))
       .catch(() => setApiStatus('❌ Backend unreachable'))
   }, [])
 
