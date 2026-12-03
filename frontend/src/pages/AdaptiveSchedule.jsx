@@ -1,0 +1,221 @@
+import { useState, useEffect, useCallback, useMemo } from 'react'
+import ScheduleForm from '../components/ScheduleForm'
+import ScheduleDay from '../components/ScheduleDay'
+import LoadingState from '../components/LoadingState'
+import EmptyState from '../components/EmptyState'
+import ErrorState from '../components/ErrorState'
+
+function normalizeDays(schedule) {
+  if (!schedule) return []
+  if (Array.isArray(schedule)) return schedule
+  return schedule.days ?? schedule.schedule ?? []
+}
+
+/**
+ * Adaptive Schedule workspace page: exam date input, day-by-day study plan, and task progress.
+ * Ready to connect to backend endpoints once defined in API_CONTRACT.md.
+ */
+export default function AdaptiveSchedule({
+  loadSchedule,
+  generateSchedule,
+  toggleTaskStatus,
+  initialSchedule = null,
+}) {
+  const [schedule, setSchedule] = useState(initialSchedule)
+  const [isLoading, setIsLoading] = useState(Boolean(loadSchedule))
+  const [isGenerating, setIsGenerating] = useState(false)
+  const [updatingTaskId, setUpdatingTaskId] = useState(null)
+  const [error, setError] = useState(null)
+
+  const fetchSchedule = useCallback(async () => {
+    if (!loadSchedule) return
+    setIsLoading(true)
+    setError(null)
+    try {
+      const data = await loadSchedule()
+      setSchedule(data)
+    } catch (err) {
+      setError({
+        title: 'Unable to load study schedule',
+        code: err?.code,
+        message: err?.message || 'Failed to load schedule from the server.',
+      })
+    } finally {
+      setIsLoading(false)
+    }
+  }, [loadSchedule])
+
+  useEffect(() => {
+    if (loadSchedule) {
+      fetchSchedule()
+    }
+  }, [loadSchedule, fetchSchedule])
+
+  const handleGenerate = generateSchedule
+    ? async (params) => {
+        setIsGenerating(true)
+        setError(null)
+        try {
+          const created = await generateSchedule(params)
+          setSchedule(created)
+        } finally {
+          setIsGenerating(false)
+        }
+      }
+    : undefined
+
+  const handleToggleTask = toggleTaskStatus
+    ? async (task) => {
+        const nextCompleted = !(task.completed || task.status === 'completed')
+        setUpdatingTaskId(task.id ?? null)
+        setError(null)
+        try {
+          const updated = await toggleTaskStatus(task, nextCompleted)
+          if (updated && (updated.days || Array.isArray(updated))) {
+            setSchedule(updated)
+          } else {
+            setSchedule((prev) => {
+              if (!prev) return prev
+              const currentDays = normalizeDays(prev)
+              const nextDays = currentDays.map((day) => ({
+                ...day,
+                tasks: (day.tasks ?? []).map((t) =>
+                  t.id === task.id
+                    ? { ...t, completed: nextCompleted, status: nextCompleted ? 'completed' : 'upcoming' }
+                    : t
+                ),
+              }))
+              return Array.isArray(prev) ? nextDays : { ...prev, days: nextDays }
+            })
+          }
+        } catch (err) {
+          setError({
+            title: 'Unable to update task',
+            code: err?.code,
+            message: err?.message || 'Failed to update study task status.',
+          })
+        } finally {
+          setUpdatingTaskId(null)
+        }
+      }
+    : undefined
+
+  const days = useMemo(() => normalizeDays(schedule), [schedule])
+
+  const progressStats = useMemo(() => {
+    const allTasks = days.flatMap((d) => d.tasks ?? [])
+    const total = allTasks.length
+    const completed = allTasks.filter((t) => t.completed || t.status === 'completed').length
+    const upcomingTask = allTasks.find((t) => !t.completed && t.status !== 'completed') ?? null
+    const percent = total > 0 ? Math.round((completed / total) * 100) : 0
+    return { total, completed, upcomingTask, percent }
+  }, [days])
+
+  const backendReady = Boolean(loadSchedule || generateSchedule)
+
+  return (
+    <section className="page-section" aria-labelledby="page-heading">
+      <header className="page-header">
+        <span className="page-badge">Workspace Module</span>
+        <h2 id="page-heading" className="page-title">
+          Adaptive Schedule
+        </h2>
+        <p className="page-subtitle">
+          Build a personalised day-by-day study plan tailored to your exam date and topic progress.
+        </p>
+      </header>
+
+      {!backendReady && (
+        <div className="integration-banner" role="note">
+          <strong>Backend integration pending:</strong> No adaptive schedule endpoints are defined
+          in <code>API_CONTRACT.md</code> yet. Form validation, day-by-day layout, and task
+          progress UI are ready to connect via <code>apiFetch</code>.
+        </div>
+      )}
+
+      <div className="page-card">
+        <ScheduleForm
+          onGenerate={handleGenerate}
+          isGenerating={isGenerating}
+          backendReady={Boolean(generateSchedule)}
+        />
+      </div>
+
+      {isLoading || isGenerating ? (
+        <div className="page-card">
+          <LoadingState
+            title={isGenerating ? 'Generating adaptive schedule…' : 'Loading study schedule…'}
+            message="Organising your upcoming revision sessions."
+          />
+        </div>
+      ) : error ? (
+        <div className="page-card">
+          <ErrorState
+            title={error.title}
+            code={error.code}
+            message={error.message}
+            onRetry={loadSchedule ? fetchSchedule : undefined}
+            onDismiss={() => setError(null)}
+          />
+        </div>
+      ) : days.length === 0 ? (
+        <div className="page-card">
+          <EmptyState
+            title="No study schedule yet"
+            description={
+              backendReady
+                ? 'Enter your exam date above to generate a personalised day-by-day revision schedule.'
+                : 'Your day-by-day study schedule and upcoming tasks will appear here once the schedule API endpoint is implemented.'
+            }
+          />
+        </div>
+      ) : (
+        <>
+          <div className="page-card schedule-summary-card">
+            <div className="section-header-row">
+              <div>
+                <h3 className="section-heading">Schedule Progress</h3>
+                {schedule?.examDate && (
+                  <p className="section-subtext">Target exam date: {schedule.examDate}</p>
+                )}
+              </div>
+              <span className="meta-pill">
+                {progressStats.completed} / {progressStats.total} tasks completed ({progressStats.percent}%)
+              </span>
+            </div>
+
+            <div
+              className="progress-track"
+              role="progressbar"
+              aria-label="Schedule completion"
+              aria-valuemin={0}
+              aria-valuemax={Math.max(progressStats.total, 1)}
+              aria-valuenow={progressStats.completed}
+            >
+              <div className="progress-fill" style={{ width: `${progressStats.percent}%` }} />
+            </div>
+
+            {progressStats.upcomingTask && (
+              <p className="upcoming-highlight">
+                <strong>Next upcoming task:</strong>{' '}
+                {progressStats.upcomingTask.title || progressStats.upcomingTask.topic}
+              </p>
+            )}
+          </div>
+
+          <div className="schedule-days-grid">
+            {days.map((day, index) => (
+              <ScheduleDay
+                key={day.id ?? day.date ?? index}
+                day={day}
+                dayIndex={index}
+                onToggleTask={handleToggleTask}
+                updatingTaskId={updatingTaskId}
+              />
+            ))}
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
