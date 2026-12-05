@@ -1,0 +1,1 @@
+"""AI Summarizer feature package."""

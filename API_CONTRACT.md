@@ -71,6 +71,69 @@ Liveness check. No auth required.
 { "success": true, "data": { "service": "StudyAI API", "status": "ok" } }
 ```
 
+### `POST /api/quiz/generate`
+Generate a practice quiz strictly from supplied study material using Groq AI. Does not expose `correct_answer` or `explanation` in the response.
+
+**Request body**
+```json
+{
+  "material_text": "Study notes text (min 30 chars)...",
+  "question_type": "mcq | true_false | short_answer",
+  "num_questions": 5
+}
+```
+
+**Response `201`**
+```json
+{
+  "success": true,
+  "data": {
+    "quiz_id": "uuid",
+    "question_type": "mcq",
+    "num_questions": 5,
+    "questions": [
+      {
+        "id": "q1",
+        "question": "...",
+        "type": "mcq",
+        "topic": "...",
+        "options": ["...", "...", "...", "..."]
+      }
+    ]
+  }
+}
+```
+
+### `POST /api/quiz/evaluate`
+Evaluate submitted answers for a generated `quiz_id`, returning total score, percentage, correct answers, explanations, topic-wise performance, and weak topics.
+
+**Request body**
+```json
+{
+  "quiz_id": "uuid",
+  "answers": [
+    { "question_id": "q1", "answer": "..." }
+  ]
+}
+```
+
+**Response `200`**
+```json
+{
+  "success": true,
+  "data": {
+    "attempt_id": "uuid",
+    "quiz_id": "uuid",
+    "total_score": 4,
+    "total_questions": 5,
+    "percentage": 80,
+    "results": [],
+    "topic_performance": [],
+    "weak_topics": []
+  }
+}
+```
+
 ---
 
 ## Adding a new backend module
