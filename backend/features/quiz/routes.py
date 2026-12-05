@@ -11,6 +11,7 @@ from features.quiz.service import (
     get_public_quiz,
 )
 from services.groq_client import GroqServiceError
+from utils.auth import resolve_request_user
 from utils.response import error, success
 from utils.validation import (
     require_fields,
@@ -79,6 +80,10 @@ def _normalize_answers(raw_answers) -> tuple[dict[str, str] | None, tuple | None
 
 @quiz_bp.route("/generate", methods=["POST"])
 def generate_quiz_route():
+    user_id, auth_err = resolve_request_user(request)
+    if auth_err:
+        return auth_err
+
     body, err = require_fields(request, ["material_text", "question_type", "num_questions"])
     if err:
         return err
@@ -100,7 +105,7 @@ def generate_quiz_route():
         return err
 
     try:
-        result = generate_quiz(material_text, question_type, num_questions)
+        result = generate_quiz(material_text, question_type, num_questions, user_id=user_id)
         return success(result, status=201)
     except GroqServiceError as exc:
         return error(exc.code, exc.message, status=exc.status)
@@ -110,6 +115,10 @@ def generate_quiz_route():
 
 @quiz_bp.route("/evaluate", methods=["POST"])
 def evaluate_quiz_route():
+    user_id, auth_err = resolve_request_user(request)
+    if auth_err:
+        return auth_err
+
     body, err = require_fields(request, ["quiz_id", "answers"])
     if err:
         return err
@@ -123,7 +132,7 @@ def evaluate_quiz_route():
         return err
 
     try:
-        result = evaluate_quiz(quiz_id, answer_map)
+        result = evaluate_quiz(quiz_id, answer_map, user_id=user_id)
         if result is None:
             return error("NOT_FOUND", f'Quiz "{quiz_id}" was not found.', status=404)
         return success(result, status=200)
@@ -135,7 +144,11 @@ def evaluate_quiz_route():
 
 @quiz_bp.route("/<quiz_id>", methods=["GET"])
 def get_quiz_route(quiz_id: str):
-    quiz = get_public_quiz(quiz_id)
+    user_id, auth_err = resolve_request_user(request)
+    if auth_err:
+        return auth_err
+
+    quiz = get_public_quiz(quiz_id, user_id=user_id)
     if quiz is None:
         return error("NOT_FOUND", f'Quiz "{quiz_id}" was not found.', status=404)
     return success(quiz, status=200)

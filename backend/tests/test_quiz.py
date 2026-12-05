@@ -309,3 +309,7 @@ def test_firestore_client_falls_back_to_local_json_and_supports_firestore(tmp_pa
         assert firestore_client.get_storage_mode() == "firestore"
         assert firestore_client.save_document("quizzes", "q-cloud", {"quiz_id": "q-cloud"}) == "firestore"
         assert firestore_client.get_document("quizzes", "q-cloud") == {"quiz_id": "q-cloud"}
+
+        # Confirmed miss in Firestore should not fall back to stale local JSON
+        mock_snap.exists = False
+        assert firestore_client.get_document("quizzes", "q-local") is None

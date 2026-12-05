@@ -158,7 +158,9 @@ def _validate_generated_questions(
     return validated
 
 
-def generate_quiz(material_text: str, question_type: str, num_questions: int) -> dict:
+def generate_quiz(
+    material_text: str, question_type: str, num_questions: int, user_id: str = "anonymous"
+) -> dict:
     """Generate a quiz strictly from supplied material_text, persist it, and return public data."""
     if question_type == "mcq":
         type_instructions = (
@@ -226,6 +228,7 @@ def generate_quiz(material_text: str, question_type: str, num_questions: int) ->
     quiz_id = str(uuid.uuid4())
     stored_quiz = {
         "quiz_id": quiz_id,
+        "user_id": user_id,
         "question_type": question_type,
         "num_questions": len(questions),
         "questions": questions,
@@ -241,10 +244,13 @@ def generate_quiz(material_text: str, question_type: str, num_questions: int) ->
     }
 
 
-def get_public_quiz(quiz_id: str) -> dict | None:
+def get_public_quiz(quiz_id: str, user_id: str = "anonymous") -> dict | None:
     """Retrieve a stored quiz without exposing answer keys or explanations."""
     stored = get_document(QUIZZES_COLLECTION, quiz_id)
     if not stored:
+        return None
+    owner = stored.get("user_id", "anonymous")
+    if owner != user_id:
         return None
     return {
         "quiz_id": stored["quiz_id"],
@@ -296,10 +302,15 @@ def _evaluate_short_answer(question: dict, user_answer: str) -> tuple[bool, floa
     return is_correct, clamped_score, feedback
 
 
-def evaluate_quiz(quiz_id: str, answer_map: dict[str, str]) -> dict | None:
+def evaluate_quiz(
+    quiz_id: str, answer_map: dict[str, str], user_id: str = "anonymous"
+) -> dict | None:
     """Evaluate submitted answers for quiz_id, compute topic mastery & weak topics, and persist attempt."""
     stored_quiz = get_document(QUIZZES_COLLECTION, quiz_id)
     if not stored_quiz:
+        return None
+    owner = stored_quiz.get("user_id", "anonymous")
+    if owner != user_id:
         return None
 
     results: list[dict] = []
@@ -368,6 +379,7 @@ def evaluate_quiz(quiz_id: str, answer_map: dict[str, str]) -> dict | None:
     attempt_result = {
         "attempt_id": attempt_id,
         "quiz_id": quiz_id,
+        "user_id": user_id,
         "total_score": total_score,
         "total_questions": total_questions,
         "percentage": percentage,

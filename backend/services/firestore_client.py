@@ -108,8 +108,7 @@ def get_document(collection: str, doc_id: str) -> dict | None:
     if client is not None:
         try:
             snap = client.collection(collection).document(doc_id).get()
-            if snap.exists:
-                return snap.to_dict()
+            return snap.to_dict() if snap.exists else None
         except Exception:
             pass
 
@@ -130,3 +129,40 @@ def list_documents(collection: str) -> list[dict]:
 
     records = _read_json_collection(collection)
     return [v for v in records.values() if isinstance(v, dict)]
+
+
+def delete_document(collection: str, doc_id: str) -> bool:
+    """Delete a document by ID from Firestore or local JSON fallback. Returns True if deleted."""
+    deleted = False
+    client = _get_firestore_client()
+    if client is not None:
+        try:
+            doc_ref = client.collection(collection).document(doc_id)
+            snap = doc_ref.get()
+            if snap.exists:
+                doc_ref.delete()
+                return True
+            return False
+        except Exception:
+            pass
+
+    records = _read_json_collection(collection)
+    if doc_id in records:
+        del records[doc_id]
+        _write_json_collection(collection, records)
+        deleted = True
+    return deleted
+
+
+def list_user_documents(collection: str, user_id: str) -> list[dict]:
+    """List documents belonging to a specific user_id from Firestore or local JSON fallback."""
+    client = _get_firestore_client()
+    if client is not None:
+        try:
+            docs = client.collection(collection).where("user_id", "==", user_id).stream()
+            return [d.to_dict() for d in docs if d.exists]
+        except Exception:
+            pass
+
+    return [doc for doc in list_documents(collection) if doc.get("user_id") == user_id]
+
