@@ -63,12 +63,14 @@ function generateDemoQuizzes(materials = []) {
 export default function Quiz({
   quizzes: initialQuizzes = [],
   loadQuizzes,
+  generateAiQuiz,
   submitQuiz,
   initialActiveQuiz = null,
   materials = [],
   onQuizComplete,
 }) {
   const [quizzes, setQuizzes] = useState(initialQuizzes)
+  const [generatedQuizzes, setGeneratedQuizzes] = useState([])
   const [selectedQuizId, setSelectedQuizId] = useState(
     initialQuizzes[0]?.id ?? initialQuizzes[0]?.quizId ?? ''
   )
@@ -77,19 +79,24 @@ export default function Quiz({
   const [answers, setAnswers] = useState({})
   const [quizResult, setQuizResult] = useState(null)
   const [isLoading, setIsLoading] = useState(Boolean(loadQuizzes))
+  const [isGenerating, setIsGenerating] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState(null)
+  const [generateError, setGenerateError] = useState(null)
   const [questionError, setQuestionError] = useState(null)
+  const [selectedMaterialId, setSelectedMaterialId] = useState('')
+  const [materialText, setMaterialText] = useState('')
+  const [questionType, setQuestionType] = useState('mcq')
+  const [numQuestions, setNumQuestions] = useState(3)
   const demoQuizzes = useMemo(
     () => generateDemoQuizzes(materials),
     [materials]
   )
 
-  const availableQuizzes = loadQuizzes
-    ? quizzes
-    : initialQuizzes.length > 0
-      ? quizzes
-      : demoQuizzes
+  const availableQuizzes = useMemo(() => {
+    const base = loadQuizzes || initialQuizzes.length > 0 ? quizzes : demoQuizzes
+    return [...generatedQuizzes, ...base]
+  }, [loadQuizzes, initialQuizzes.length, quizzes, demoQuizzes, generatedQuizzes])
 
   useEffect(() => {
     if (availableQuizzes.length > 0) {
@@ -194,48 +201,48 @@ export default function Quiz({
       return
     }
 
-    if (!submitQuiz) {
-      if (activeQuiz?.isDemo) {
-        const results = questions.map((question, index) => {
-          const key = getQuestionKey(question, index)
-          const userAnswer = answers[key]
-          const correctAnswer = question.correctAnswer ?? ''
-          const correct =
-            String(userAnswer).trim().toLowerCase() ===
-            String(correctAnswer).trim().toLowerCase()
+    if (activeQuiz?.isDemo) {
+      const results = questions.map((question, index) => {
+        const key = getQuestionKey(question, index)
+        const userAnswer = answers[key]
+        const correctAnswer = question.correctAnswer ?? ''
+        const correct =
+          String(userAnswer).trim().toLowerCase() ===
+          String(correctAnswer).trim().toLowerCase()
 
-          return {
-            questionId: question.id ?? key,
-            correct,
-            userAnswer,
-            correctAnswer,
-            explanation: question.explanation || 'Compare your answer with the correct answer in your study material.',
-          }
-        })
-
-        const score = results.filter((item) => item.correct).length
-        const total = results.length
-
-        const completedResult = {
-          score,
-          total,
-          percentage: Math.round((score / total) * 100),
-          feedback: score === total
-            ? 'Excellent! You answered every question correctly.'
-            : 'Good effort! Review the incorrect answers and try again.',
-          results,
+        return {
+          questionId: question.id ?? key,
+          correct,
+          userAnswer,
+          correctAnswer,
+          explanation: question.explanation || 'Compare your answer with the correct answer in your study material.',
         }
+      })
 
-        setQuizResult(completedResult)
-        onQuizComplete?.({
-          ...completedResult,
-          quizTitle: activeQuiz?.title || 'Quiz',
-          topic: activeQuiz?.topic || activeQuiz?.subject || 'General',
-          completedAt: new Date().toISOString(),
-        })
-        return
+      const score = results.filter((item) => item.correct).length
+      const total = results.length
+
+      const completedResult = {
+        score,
+        total,
+        percentage: Math.round((score / total) * 100),
+        feedback: score === total
+          ? 'Excellent! You answered every question correctly.'
+          : 'Good effort! Review the incorrect answers and try again.',
+        results,
       }
 
+      setQuizResult(completedResult)
+      onQuizComplete?.({
+        ...completedResult,
+        quizTitle: activeQuiz?.title || 'Quiz',
+        topic: activeQuiz?.topic || activeQuiz?.subject || 'General',
+        completedAt: new Date().toISOString(),
+      })
+      return
+    }
+
+    if (!submitQuiz) {
       setQuestionError({
         title: 'Backend endpoint not available',
         message:
@@ -290,7 +297,69 @@ export default function Quiz({
     setQuestionError(null)
   }
 
-  const backendReady = Boolean(loadQuizzes || submitQuiz)
+  const handleSelectMaterialForAi = (event) => {
+    const nextId = event.target.value
+    setSelectedMaterialId(nextId)
+    setGenerateError(null)
+    const found = materials.find((m) => String(m.id ?? m.title) === nextId)
+    if (found) {
+      const text =
+        found.content ||
+        found.extractedText ||
+        found.extracted_text ||
+        found.text ||
+        found.excerpt ||
+        ''
+      setMaterialText(text)
+    }
+  }
+
+  const handleGenerateAiQuiz = async (event) => {
+    event.preventDefault()
+    if (!generateAiQuiz) return
+    setGenerateError(null)
+
+    const trimmedText = materialText.trim()
+    if (trimmedText.length < 30) {
+      setGenerateError({
+        title: 'Study material too short',
+        code: 'VALIDATION_ERROR',
+        message: 'Please provide at least 30 characters of study material to generate an AI quiz.',
+      })
+      return
+    }
+
+    const selectedMat = materials.find((m) => String(m.id ?? m.title) === selectedMaterialId)
+    setIsGenerating(true)
+    try {
+      const created = await generateAiQuiz({
+        materialText: trimmedText,
+        questionType,
+        numQuestions,
+        title: selectedMat ? `${selectedMat.title} - AI Quiz` : 'AI Generated Quiz',
+        topic: selectedMat?.subject || undefined,
+      })
+      if (created && Array.isArray(created.questions) && created.questions.length > 0) {
+        const createdId = created.id ?? created.quizId ?? created.quiz_id
+        setGeneratedQuizzes((prev) => [created, ...prev])
+        if (createdId) setSelectedQuizId(createdId)
+        setActiveQuiz(created)
+        setCurrentIndex(0)
+        setAnswers({})
+        setQuizResult(null)
+      }
+    } catch (err) {
+      setGenerateError({
+        title: 'AI quiz generation failed',
+        code: err?.code,
+        message: err?.message || 'Unable to generate quiz from the backend.',
+      })
+    } finally {
+      setIsGenerating(false)
+    }
+  }
+
+  const backendReady = Boolean(loadQuizzes || submitQuiz || generateAiQuiz)
 
   return (
     <section className="page-section" aria-labelledby="page-heading">
@@ -394,14 +463,118 @@ export default function Quiz({
           )}
         </>
       ) : (
-        <QuizStart
-          quizzes={availableQuizzes}
-          selectedQuizId={selectedQuizId}
-          onSelectQuiz={setSelectedQuizId}
-          onStartQuiz={handleStartQuiz}
-          backendReady={backendReady}
-          isLoading={isLoading}
-        />
+        <>
+          {generateAiQuiz && (
+            <div className="page-card">
+              <div className="section-header-row">
+                <div>
+                  <h3 className="section-heading">Generate AI Quiz</h3>
+                  <p className="section-subtext">
+                    Generate MCQ, True/False, or Short Answer questions via Groq AI and save to backend storage.
+                  </p>
+                </div>
+              </div>
+
+              {generateError && (
+                <ErrorState
+                  title={generateError.title}
+                  code={generateError.code}
+                  message={generateError.message}
+                  onDismiss={() => setGenerateError(null)}
+                />
+              )}
+
+              <form onSubmit={handleGenerateAiQuiz} className="upload-form">
+                {materials.length > 0 && (
+                  <div className="form-field">
+                    <label htmlFor="quiz-material-select" className="form-label">
+                      Use Uploaded Material (optional)
+                    </label>
+                    <select
+                      id="quiz-material-select"
+                      className="form-select"
+                      value={selectedMaterialId}
+                      onChange={handleSelectMaterialForAi}
+                      disabled={isGenerating}
+                    >
+                      <option value="">Paste custom study notes below...</option>
+                      {materials.map((item) => (
+                        <option key={item.id ?? item.title} value={item.id ?? item.title}>
+                          {item.title || item.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="form-field">
+                  <label htmlFor="quiz-material-text" className="form-label">
+                    Study Material Text
+                  </label>
+                  <textarea
+                    id="quiz-material-text"
+                    rows={4}
+                    className="form-textarea"
+                    placeholder="Paste at least 30 characters of lecture notes or study content..."
+                    value={materialText}
+                    onChange={(e) => setMaterialText(e.target.value)}
+                    disabled={isGenerating}
+                  />
+                </div>
+
+                <div className="form-row">
+                  <div className="form-field">
+                    <label htmlFor="quiz-question-type" className="form-label">
+                      Question Type
+                    </label>
+                    <select
+                      id="quiz-question-type"
+                      className="form-select"
+                      value={questionType}
+                      onChange={(e) => setQuestionType(e.target.value)}
+                      disabled={isGenerating}
+                    >
+                      <option value="mcq">Multiple Choice (MCQ)</option>
+                      <option value="true_false">True / False</option>
+                      <option value="short_answer">Short Answer</option>
+                    </select>
+                  </div>
+
+                  <div className="form-field">
+                    <label htmlFor="quiz-num-questions" className="form-label">
+                      Number of Questions
+                    </label>
+                    <input
+                      id="quiz-num-questions"
+                      type="number"
+                      min={1}
+                      max={20}
+                      className="form-input"
+                      value={numQuestions}
+                      onChange={(e) => setNumQuestions(Number(e.target.value) || 1)}
+                      disabled={isGenerating}
+                    />
+                  </div>
+                </div>
+
+                <div className="form-actions">
+                  <button type="submit" className="btn btn--primary" disabled={isGenerating}>
+                    {isGenerating ? 'Generating Quiz…' : 'Generate AI Quiz'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          <QuizStart
+            quizzes={availableQuizzes}
+            selectedQuizId={selectedQuizId}
+            onSelectQuiz={setSelectedQuizId}
+            onStartQuiz={handleStartQuiz}
+            backendReady={backendReady}
+            isLoading={isLoading}
+          />
+        </>
       )}
     </section>
   )

@@ -55,6 +55,8 @@ HTTP status is `4xx` or `5xx`.
 | `MISSING_FIELDS` | 422 | Required field(s) absent or empty |
 | `VALIDATION_ERROR` | 422 | Field value fails domain rule |
 | `UNAUTHORIZED` | 401 | Missing or invalid auth token |
+| `AI_GENERATION_FAILED` | 502 | Upstream Groq AI response failed or returned invalid output |
+| `AI_SERVICE_UNAVAILABLE` | 503 | `GROQ_API_KEY` is not configured on the server |
 | `INTERNAL_ERROR` | 500 | Unhandled server exception |
 
 Add new codes here when you introduce them. Keep codes uppercase and underscore-separated.
@@ -68,7 +70,7 @@ Liveness check. No auth required.
 
 **Response `200`**
 ```json
-{ "success": true, "data": { "service": "StudyAI API", "status": "ok" } }
+{ "success": true, "data": { "service": "StudyAI API", "status": "ok", "storage": "firestore | local_json" } }
 ```
 
 ### `POST /api/quiz/generate`
@@ -133,6 +135,9 @@ Evaluate submitted answers for a generated `quiz_id`, returning total score, per
   }
 }
 ```
+
+### `GET /api/quiz/<quiz_id>`
+Retrieve a previously generated quiz without answer keys.
 
 ---
 

@@ -3,6 +3,7 @@ StudyAI – Flask backend entry point.
 Registers shared error handlers, CORS, /api/health, and modular feature blueprints.
 """
 import os
+from pathlib import Path
 from flask import Flask
 from flask_cors import CORS
 from dotenv import load_dotenv
@@ -19,7 +20,7 @@ from utils.response import error, success
 
 
 def create_app() -> Flask:
-    load_dotenv()
+    load_dotenv(Path(__file__).resolve().parent / ".env")
 
     flask_app = Flask(__name__)
     flask_app.config["MAX_CONTENT_LENGTH"] = 6 * 1024 * 1024  # 6 MB multipart ceiling

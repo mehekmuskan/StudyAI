@@ -61,15 +61,19 @@ export default function AIContent({
   onNavigate,
   generateSummary,
   generateFlashcards,
+  updateCardMastery,
   initialSummary = null,
   initialFlashcards = [],
 }) {
   const [activeTab, setActiveTab] = useState('summary')
+  const [summaryStyle, setSummaryStyle] = useState('concise_overview')
   const [currentMaterialId, setCurrentMaterialId] = useState(
     selectedMaterialId || selectedMaterial?.id || ''
   )
   const [summary, setSummary] = useState(initialSummary)
   const [flashcards, setFlashcards] = useState(initialFlashcards)
+  const [flashcardDeckId, setFlashcardDeckId] = useState(null)
+  const [updatingMastery, setUpdatingMastery] = useState(false)
   const [currentCardIndex, setCurrentCardIndex] = useState(0)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState(null)
@@ -138,7 +142,7 @@ export default function AIContent({
     try {
       if (type === 'summary') {
         const result = generateSummary
-          ? await generateSummary(currentMaterialId)
+          ? await generateSummary(currentMaterialId, summaryStyle)
           : createDemoSummary(currentMaterial, text)
 
         setSummary(result)
@@ -151,6 +155,7 @@ export default function AIContent({
           ? result
           : result?.flashcards ?? result?.cards ?? []
 
+        setFlashcardDeckId(result?.deckId ?? result?.deck_id ?? null)
         setFlashcards(cards)
         setCurrentCardIndex(0)
       }
@@ -165,6 +170,36 @@ export default function AIContent({
     }
   }
 
+  const handleUpdateMastery = async (card, masteryStatus) => {
+    if (!updateCardMastery || !flashcardDeckId || !card?.id) return
+    setUpdatingMastery(true)
+    setError(null)
+    try {
+      const updated = await updateCardMastery({
+        deckId: flashcardDeckId,
+        cardId: card.id,
+        masteryStatus,
+      })
+      const nextCard = updated?.card
+      setFlashcards((prev) =>
+        prev.map((item) =>
+          item.id === card.id
+            ? { ...item, ...(nextCard || {}), mastery_status: masteryStatus }
+            : item
+        )
+      )
+    } catch (err) {
+      setError({
+        title: 'Unable to update card mastery',
+        code: err?.code,
+        message: err?.message || 'Failed to update flashcard mastery status.',
+      })
+    } finally {
+      setUpdatingMastery(false)
+    }
+  }
+
+  const backendReady = Boolean(generateSummary || generateFlashcards)
   const currentCard = flashcards[currentCardIndex]
 
   return (
@@ -179,11 +214,13 @@ export default function AIContent({
         </p>
       </header>
 
-      <div className="integration-banner" role="note">
-        <strong>Demo mode:</strong> Without backend AI endpoints, sample
-        summaries and flashcards are generated from available study text.
-        Real AI generation requires backend integration.
-      </div>
+      {!backendReady && (
+        <div className="integration-banner" role="note">
+          <strong>Demo mode:</strong> Without backend AI endpoints, sample
+          summaries and flashcards are generated from available study text.
+          Real AI generation requires backend integration.
+        </div>
+      )}
 
       <div className="page-card ai-controls-card">
         <div className="ai-controls-grid">
@@ -216,6 +253,25 @@ export default function AIContent({
               ))}
             </select>
           </div>
+
+          {generateSummary && (
+            <div className="form-field">
+              <label htmlFor="ai-summary-style" className="form-label">
+                Summary Style
+              </label>
+              <select
+                id="ai-summary-style"
+                className="form-select"
+                value={summaryStyle}
+                onChange={(e) => setSummaryStyle(e.target.value)}
+                disabled={isLoading}
+              >
+                <option value="concise_overview">Concise Overview</option>
+                <option value="bullet_points">Bullet Points</option>
+                <option value="concept_breakdown">Concept Breakdown</option>
+              </select>
+            </div>
+          )}
 
           <div className="ai-action-buttons">
             <button
@@ -333,6 +389,28 @@ export default function AIContent({
                   Next
                 </button>
               </div>
+
+              {updateCardMastery && flashcardDeckId && currentCard?.id && (
+                <div className="ai-action-buttons" style={{ marginTop: '0.75rem' }}>
+                  {[
+                    { id: 'need_review', label: 'Need Review' },
+                    { id: 'familiar', label: 'Familiar' },
+                    { id: 'mastered', label: 'Mastered' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className={`btn ${
+                        currentCard.mastery_status === opt.id ? 'btn--primary' : 'btn--ghost'
+                      }`}
+                      disabled={updatingMastery}
+                      onClick={() => handleUpdateMastery(currentCard, opt.id)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           ) : (
             <EmptyState
