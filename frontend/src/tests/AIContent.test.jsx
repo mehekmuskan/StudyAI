@@ -23,7 +23,7 @@ describe('AIContent page', () => {
     render(<AIContent />)
 
     fireEvent.click(screen.getByRole('button', { name: /Generate Summary/i }))
-    expect(screen.getByRole('alert')).toHaveTextContent(/API_CONTRACT\.md/i)
+    expect(screen.getByRole('alert')).toHaveTextContent(/Select a study material/i)
   })
 
   it('displays loading state and renders generated summary content', async () => {

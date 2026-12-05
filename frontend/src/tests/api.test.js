@@ -1,5 +1,13 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { apiFetch, ApiError, fetchHealth, setUnauthorizedHandler } from '../utils/api'
+import {
+  apiFetch,
+  ApiError,
+  deleteStudyMaterial,
+  fetchHealth,
+  fetchMaterials,
+  setUnauthorizedHandler,
+  uploadStudyMaterial,
+} from '../utils/api'
 
 afterEach(() => {
   setUnauthorizedHandler(null)
@@ -119,5 +127,70 @@ describe('apiFetch', () => {
     const data = await fetchHealth()
     expect(fetchSpy).toHaveBeenCalledWith('/api/health', expect.any(Object))
     expect(data).toEqual({ service: 'StudyAI API', status: 'ok' })
+  })
+
+  it('fetchMaterials calls /api/materials', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      status: 200,
+      json: async () => ({
+        success: true,
+        data: [{ id: 'm1', title: 'Biology Notes' }],
+      }),
+    })
+
+    const data = await fetchMaterials()
+    expect(fetchSpy).toHaveBeenCalledWith('/api/materials', expect.any(Object))
+    expect(data).toEqual([{ id: 'm1', title: 'Biology Notes' }])
+  })
+
+  it('uploadStudyMaterial sends FormData for file mode and JSON for text mode', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({
+        status: 201,
+        json: async () => ({ success: true, data: { id: 'm-file' } }),
+      })
+      .mockResolvedValueOnce({
+        status: 201,
+        json: async () => ({ success: true, data: { id: 'm-text' } }),
+      })
+
+    const file = new File(['notes'], 'notes.txt', { type: 'text/plain' })
+    await uploadStudyMaterial({ title: 'File Notes', subject: 'Bio', mode: 'file', file })
+    const [fileUrl, fileOpts] = fetchSpy.mock.calls[0]
+    expect(fileUrl).toBe('/api/materials')
+    expect(fileOpts.method).toBe('POST')
+    expect(fileOpts.body).toBeInstanceOf(FormData)
+    expect(fileOpts.headers['Content-Type']).toBeUndefined()
+
+    await uploadStudyMaterial({
+      title: 'Text Notes',
+      subject: 'Bio',
+      mode: 'text',
+      content: 'Cell division notes',
+    })
+    const [textUrl, textOpts] = fetchSpy.mock.calls[1]
+    expect(textUrl).toBe('/api/materials')
+    expect(textOpts.method).toBe('POST')
+    expect(textOpts.headers['Content-Type']).toBe('application/json')
+    expect(JSON.parse(textOpts.body)).toEqual({
+      title: 'Text Notes',
+      subject: 'Bio',
+      mode: 'text',
+      content: 'Cell division notes',
+    })
+  })
+
+  it('deleteStudyMaterial sends DELETE to /api/materials/:id', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      status: 200,
+      json: async () => ({ success: true, data: { deleted: true } }),
+    })
+
+    await deleteStudyMaterial('mat/1')
+    expect(fetchSpy).toHaveBeenCalledWith(
+      '/api/materials/mat%2F1',
+      expect.objectContaining({ method: 'DELETE' })
+    )
   })
 })

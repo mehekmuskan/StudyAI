@@ -1,10 +1,60 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import QuizStart from '../components/QuizStart'
 import QuizProgress from '../components/QuizProgress'
 import QuizQuestion from '../components/QuizQuestion'
 import QuizResult from '../components/QuizResult'
 import LoadingState from '../components/LoadingState'
 import ErrorState from '../components/ErrorState'
+
+
+// Creates simple local practice questions from readable study material.
+// This is demo generation, not an AI-generated quiz.
+function generateDemoQuizzes(materials = []) {
+  return materials.flatMap((material) => {
+    const sourceText =
+      material.content ||
+      material.extractedText ||
+      material.extracted_text ||
+      material.text ||
+      material.excerpt ||
+      ''
+
+    const sentences = [...new Set(
+      String(sourceText)
+        .replace(/\s+/g, ' ')
+        .split(/(?<=[.!?])\s+/)
+        .map((sentence) => sentence.trim())
+        .filter((sentence) => sentence.length >= 25 && sentence.length <= 220)
+    )]
+
+    if (sentences.length < 4) return []
+
+    const distractors = [
+      'The Moon is made entirely of cheese.',
+      'A triangle has four sides.',
+      'The Sun revolves around the Earth.',
+    ]
+
+    const questions = sentences.slice(0, 5).map((correct, index) => ({
+      id: `demo-question-${index + 1}`,
+      type: 'mcq',
+      prompt: 'Which statement is supported by your study material?',
+      options: [correct, ...distractors],
+      correctAnswer: correct,
+      explanation: `Your study material states: ${correct}`,
+    }))
+
+    return [{
+      id: `demo-quiz-${material.id || material.title}`,
+      title: `${material.title || 'Study Material'} - Practice Quiz`,
+      topic: material.subject || 'General Revision',
+      difficulty: 'medium',
+      description: 'Practice questions created locally from your uploaded notes.',
+      questions,
+      isDemo: true,
+    }]
+  })
+}
 
 /**
  * Quiz workspace page supporting start screen, question-by-question flow, validation, and results.
@@ -15,6 +65,8 @@ export default function Quiz({
   loadQuizzes,
   submitQuiz,
   initialActiveQuiz = null,
+  materials = [],
+  onQuizComplete,
 }) {
   const [quizzes, setQuizzes] = useState(initialQuizzes)
   const [selectedQuizId, setSelectedQuizId] = useState(
@@ -28,6 +80,28 @@ export default function Quiz({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState(null)
   const [questionError, setQuestionError] = useState(null)
+  const demoQuizzes = useMemo(
+    () => generateDemoQuizzes(materials),
+    [materials]
+  )
+
+  const availableQuizzes = loadQuizzes
+    ? quizzes
+    : initialQuizzes.length > 0
+      ? quizzes
+      : demoQuizzes
+
+  useEffect(() => {
+    if (availableQuizzes.length > 0) {
+      const selectedExists = availableQuizzes.some(
+        (quiz) => (quiz.id ?? quiz.quizId) === selectedQuizId
+      )
+
+      if (!selectedExists) {
+        setSelectedQuizId(availableQuizzes[0].id ?? availableQuizzes[0].quizId)
+      }
+    }
+  }, [availableQuizzes, selectedQuizId])
 
   const fetchQuizzes = useCallback(async () => {
     if (!loadQuizzes) return
@@ -121,6 +195,47 @@ export default function Quiz({
     }
 
     if (!submitQuiz) {
+      if (activeQuiz?.isDemo) {
+        const results = questions.map((question, index) => {
+          const key = getQuestionKey(question, index)
+          const userAnswer = answers[key]
+          const correctAnswer = question.correctAnswer ?? ''
+          const correct =
+            String(userAnswer).trim().toLowerCase() ===
+            String(correctAnswer).trim().toLowerCase()
+
+          return {
+            questionId: question.id ?? key,
+            correct,
+            userAnswer,
+            correctAnswer,
+            explanation: question.explanation || 'Compare your answer with the correct answer in your study material.',
+          }
+        })
+
+        const score = results.filter((item) => item.correct).length
+        const total = results.length
+
+        const completedResult = {
+          score,
+          total,
+          percentage: Math.round((score / total) * 100),
+          feedback: score === total
+            ? 'Excellent! You answered every question correctly.'
+            : 'Good effort! Review the incorrect answers and try again.',
+          results,
+        }
+
+        setQuizResult(completedResult)
+        onQuizComplete?.({
+          ...completedResult,
+          quizTitle: activeQuiz?.title || 'Quiz',
+          topic: activeQuiz?.topic || activeQuiz?.subject || 'General',
+          completedAt: new Date().toISOString(),
+        })
+        return
+      }
+
       setQuestionError({
         title: 'Backend endpoint not available',
         message:
@@ -143,6 +258,12 @@ export default function Quiz({
         return
       }
       setQuizResult(result)
+      onQuizComplete?.({
+        ...result,
+        quizTitle: activeQuiz?.title || 'Quiz',
+        topic: activeQuiz?.topic || activeQuiz?.subject || 'General',
+        completedAt: new Date().toISOString(),
+      })
     } catch (err) {
       setQuestionError({
         title: 'Submission failed',
@@ -183,17 +304,22 @@ export default function Quiz({
         </p>
       </header>
 
-      {!backendReady && (
+      {!backendReady && availableQuizzes.some((quiz) => quiz.isDemo) && (
+        <div className="integration-banner" role="note">
+          <strong>Demo mode:</strong> Practice quizzes are generated locally from your uploaded study materials. Real AI quiz generation and backend storage will be connected later.
+        </div>
+      )}
+
+      {!backendReady && !availableQuizzes.some((quiz) => quiz.isDemo) && (
         <div className="integration-banner" role="note">
           <strong>Backend integration pending:</strong> No quiz endpoints are defined in{' '}
-          <code>API_CONTRACT.md</code> yet. Quiz navigation, input types, validation, and result
-          views are ready to connect via <code>apiFetch</code>.
+          <code>API_CONTRACT.md</code> yet.
         </div>
       )}
 
       {isLoading ? (
         <div className="page-card">
-          <LoadingState title="Loading quizzes…" message="Checking for available quizzes." />
+          <LoadingState title="Loading quizzes..." message="Checking for available quizzes." />
         </div>
       ) : error ? (
         <div className="page-card">
@@ -240,7 +366,7 @@ export default function Quiz({
           {isSubmitting ? (
             <div className="page-card">
               <LoadingState
-                title="Submitting answers…"
+                title="Submitting answers..."
                 message="Evaluating your responses and preparing feedback."
               />
             </div>
@@ -269,7 +395,7 @@ export default function Quiz({
         </>
       ) : (
         <QuizStart
-          quizzes={quizzes}
+          quizzes={availableQuizzes}
           selectedQuizId={selectedQuizId}
           onSelectQuiz={setSelectedQuizId}
           onStartQuiz={handleStartQuiz}

@@ -102,16 +102,15 @@ export default function Analytics({
 
       {!backendReady && (
         <div className="integration-banner" role="note">
-          <strong>Backend integration pending:</strong> No analytics endpoints are defined in{' '}
-          <code>API_CONTRACT.md</code> yet. Overview metrics, progress trends, topic breakdown,
-          and weak-topic views are ready to connect via <code>apiFetch</code>.
+          <strong>Demo mode:</strong> Analytics are calculated locally from your quiz results
+          and completed study tasks. Data is temporary and will be connected to backend storage later.
         </div>
       )}
 
       {isLoading ? (
         <div className="page-card">
           <LoadingState
-            title="Loading performance analytics…"
+            title="Loading performance analytics..."
             message="Aggregating your quiz history and topic mastery."
           />
         </div>
@@ -130,9 +129,7 @@ export default function Analytics({
           <EmptyState
             title="No analytics data available yet"
             description={
-              backendReady
-                ? 'Complete quizzes and study sessions to see your progress trends and topic mastery here.'
-                : 'Performance metrics, progress charts, and weak-topic insights will appear here once the analytics endpoint is implemented.'
+              'Complete a quiz or generate a study schedule to start seeing your performance and progress here.'
             }
             actionLabel={onNavigate ? 'Go to Quiz' : undefined}
             onAction={onNavigate ? () => onNavigate('quiz') : undefined}

@@ -88,6 +88,7 @@ describe('StudyMaterial page', () => {
     fireEvent.click(screen.getByRole('button', { name: /Upload Study Material/i }))
 
     expect(await screen.findByText('Thermodynamics Ch 2')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(/Study material uploaded/i)
     expect(uploadMaterial).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'Thermodynamics Ch 2',
@@ -95,5 +96,107 @@ describe('StudyMaterial page', () => {
         mode: 'text',
       })
     )
+  })
+
+  it('validates unsupported file types and oversized files', () => {
+    render(<StudyMaterial uploadMaterial={vi.fn()} />)
+
+    const fileInput = screen.getByLabelText(/Study Document/i)
+
+    fireEvent.change(screen.getByLabelText(/Title/i), {
+      target: { value: 'Invalid Doc' },
+    })
+    const badFile = new File(['hello'], 'slides.docx', {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    })
+    fireEvent.change(fileInput, { target: { files: [badFile] } })
+    fireEvent.click(screen.getByRole('button', { name: /Upload Study Material/i }))
+    expect(screen.getByRole('alert')).toHaveTextContent(/Unsupported file type/i)
+
+    const oversizedFile = new File(['x'], 'huge.pdf', { type: 'application/pdf' })
+    Object.defineProperty(oversizedFile, 'size', { value: 11 * 1024 * 1024 })
+    fireEvent.change(fileInput, { target: { files: [oversizedFile] } })
+    fireEvent.click(screen.getByRole('button', { name: /Upload Study Material/i }))
+    expect(screen.getByRole('alert')).toHaveTextContent(/exceeds the 10 MB/i)
+  })
+
+  it('uploads valid PDF/TXT/MD files and resets the file input after submission', async () => {
+    const uploadMaterial = vi.fn().mockResolvedValue({
+      id: 'mat-4',
+      title: 'Algorithms Lecture 1',
+      subject: 'CS',
+      type: 'md',
+      fileName: 'lecture1.md',
+      fileSize: 24,
+      createdAt: '2026-12-01T10:00:00Z',
+    })
+
+    render(<StudyMaterial uploadMaterial={uploadMaterial} />)
+
+    const fileInput = screen.getByLabelText(/Study Document/i)
+    const mdFile = new File(['# Big-O Notation\nBasics'], 'lecture1.md', {
+      type: 'text/markdown',
+    })
+
+    fireEvent.change(screen.getByLabelText(/Title/i), {
+      target: { value: 'Algorithms Lecture 1' },
+    })
+    fireEvent.change(screen.getByLabelText(/Subject/i), {
+      target: { value: 'CS' },
+    })
+    fireEvent.change(fileInput, { target: { files: [mdFile] } })
+    expect(screen.getByText(/Selected file: lecture1\.md/i)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Upload Study Material/i }))
+
+    expect(await screen.findByText('Algorithms Lecture 1')).toBeInTheDocument()
+    expect(screen.getByText('lecture1.md')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(/Study material uploaded/i)
+    expect(fileInput.value).toBe('')
+    expect(screen.queryByText(/Selected file:/i)).not.toBeInTheDocument()
+  })
+
+  it('supports selecting a material, opening in AI Content, and deleting with confirmation', async () => {
+    const onSelectMaterial = vi.fn()
+    const onOpenAIContent = vi.fn()
+    const deleteMaterial = vi.fn().mockResolvedValue(null)
+
+    render(
+      <StudyMaterial
+        materials={[
+          {
+            id: 'mat-5',
+            title: 'Quantum Mechanics',
+            subject: 'Physics',
+            type: 'pdf',
+            fileName: 'quantum.pdf',
+            createdAt: '2026-12-02T10:00:00Z',
+          },
+        ]}
+        onSelectMaterial={onSelectMaterial}
+        onOpenAIContent={onOpenAIContent}
+        deleteMaterial={deleteMaterial}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select Material' }))
+    expect(onSelectMaterial).toHaveBeenCalledWith(expect.objectContaining({ id: 'mat-5' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open in AI Content' }))
+    expect(onOpenAIContent).toHaveBeenCalledWith(expect.objectContaining({ id: 'mat-5' }))
+
+    // Open delete confirmation and cancel first
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Quantum Mechanics' }))
+    expect(screen.getByText('Delete this study material?')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByText('Delete this study material?')).not.toBeInTheDocument()
+    expect(deleteMaterial).not.toHaveBeenCalled()
+
+    // Confirm delete
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Quantum Mechanics' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Delete' }))
+
+        expect(deleteMaterial).toHaveBeenCalledWith('mat-5', expect.objectContaining({ id: 'mat-5' }))
+    expect(await screen.findByRole('status')).toHaveTextContent(/Study material deleted/i)
   })
 })
