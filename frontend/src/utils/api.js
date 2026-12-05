@@ -77,3 +77,52 @@ export async function apiFetch(path, options = {}) {
 export function fetchHealth() {
   return apiFetch('/health')
 }
+
+/**
+ * Fetches saved study materials from GET /api/materials.
+ */
+export function fetchMaterials(options = {}) {
+  return apiFetch('/materials', options)
+}
+
+/**
+ * Uploads a study document (FormData) or pasted notes (JSON) to POST /api/materials.
+ */
+export function uploadStudyMaterial(payload, options = {}) {
+  if (payload?.mode === 'file' && payload.file) {
+    const formData = new FormData()
+    formData.append('title', payload.title)
+    if (payload.subject) {
+      formData.append('subject', payload.subject)
+    }
+    formData.append('mode', 'file')
+    formData.append('file', payload.file)
+
+    return apiFetch('/materials', {
+      ...options,
+      method: 'POST',
+      body: formData,
+    })
+  }
+
+  return apiFetch('/materials', {
+    ...options,
+    method: 'POST',
+    body: JSON.stringify({
+      title: payload?.title ?? '',
+      subject: payload?.subject ?? '',
+      mode: 'text',
+      content: payload?.content ?? '',
+    }),
+  })
+}
+
+/**
+ * Deletes a study material by ID via DELETE /api/materials/:id.
+ */
+export function deleteStudyMaterial(materialId, options = {}) {
+  return apiFetch(`/materials/${encodeURIComponent(materialId)}`, {
+    ...options,
+    method: 'DELETE',
+  })
+}

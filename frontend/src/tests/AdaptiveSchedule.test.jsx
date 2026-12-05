@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+﻿import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import AdaptiveSchedule from '../pages/AdaptiveSchedule'
 
@@ -32,19 +32,22 @@ const SAMPLE_SCHEDULE = {
 }
 
 describe('AdaptiveSchedule page', () => {
-  it('renders heading, form inputs, pending notice, and empty state by default', () => {
+  it('renders heading, form inputs, demo notice, and empty state by default', () => {
     render(<AdaptiveSchedule />)
 
     expect(screen.getByRole('heading', { level: 2, name: 'Adaptive Schedule' })).toBeInTheDocument()
     expect(screen.getByLabelText(/Exam Date/i)).toBeInTheDocument()
     expect(screen.getByLabelText(/Daily Study Hours/i)).toBeInTheDocument()
-    expect(screen.getByText(/Backend integration pending/i)).toBeInTheDocument()
+    expect(screen.getByText(/Demo mode/i)).toBeInTheDocument()
     expect(screen.getByText('No study schedule yet')).toBeInTheDocument()
   })
 
-  it('validates missing exam date and shows pending error without backend handler', () => {
+  it('validates missing exam date and generates a local demo schedule', async () => {
     render(<AdaptiveSchedule />)
 
+    fireEvent.change(screen.getByLabelText(/Exam Date/i), {
+      target: { value: '' },
+    })
     fireEvent.click(screen.getByRole('button', { name: /Generate Adaptive Schedule/i }))
     expect(screen.getByRole('alert')).toHaveTextContent(/target exam date/i)
 
@@ -52,7 +55,9 @@ describe('AdaptiveSchedule page', () => {
       target: { value: '2026-12-20' },
     })
     fireEvent.click(screen.getByRole('button', { name: /Generate Adaptive Schedule/i }))
-    expect(screen.getByRole('alert')).toHaveTextContent(/API_CONTRACT\.md/i)
+
+    expect(await screen.findByText('Schedule Progress')).toBeInTheDocument()
+    expect(screen.getByText('Day 1')).toBeInTheDocument()
   })
 
   it('generates and displays day-by-day schedule, task progress, and task toggling', async () => {
@@ -81,6 +86,7 @@ describe('AdaptiveSchedule page', () => {
     expect(screen.getByText('1 / 2 tasks completed (50%)')).toBeInTheDocument()
     expect(screen.getByText(/Next upcoming task:/i)).toBeInTheDocument()
     expect(screen.getByText('Day 1')).toBeInTheDocument()
+
     const taskList = screen.getByRole('list')
     expect(within(taskList).getByText('Review Cell Division')).toBeInTheDocument()
     expect(within(taskList).getByText('Practice Genetics Quiz')).toBeInTheDocument()

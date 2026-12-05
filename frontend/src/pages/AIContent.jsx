@@ -5,22 +5,54 @@ import LoadingState from '../components/LoadingState'
 import EmptyState from '../components/EmptyState'
 import ErrorState from '../components/ErrorState'
 
-function hasSummaryContent(summary) {
-  if (!summary) return false
-  if (typeof summary === 'string') return summary.trim().length > 0
-  if (typeof summary !== 'object') return false
-  const text = summary.content ?? summary.summary ?? summary.text
-  const points = summary.keyPoints ?? summary.key_points
-  return (
-    (typeof text === 'string' && text.trim().length > 0) ||
-    (Array.isArray(points) && points.length > 0)
-  )
+function getMaterialText(material) {
+  if (!material) return ''
+
+  return [
+    material.content,
+    material.extractedText,
+    material.extracted_text,
+    material.text,
+    material.excerpt,
+  ]
+    .filter((value) => typeof value === 'string')
+    .join('\n')
+    .trim()
 }
 
-/**
- * AI Content workspace page: generate and review summaries and interactive flashcards.
- * Ready to connect to backend endpoints once defined in API_CONTRACT.md.
- */
+function splitSentences(text) {
+  return text
+    .replace(/\s+/g, ' ')
+    .split(/(?<=[.!?])\s+/)
+    .map((sentence) => sentence.trim())
+    .filter((sentence) => sentence.length >= 15)
+}
+
+function createDemoSummary(material, text) {
+  const sentences = splitSentences(text)
+
+  return {
+    title: `${material.title || 'Study Material'} - Summary`,
+    style: 'DEMO',
+    materialTitle: material.title,
+    content: sentences.slice(0, 5).join(' '),
+    keyPoints: sentences.slice(0, 5),
+    isDemo: true,
+  }
+}
+
+function createDemoFlashcards(text) {
+  const sentences = splitSentences(text)
+
+  return sentences.slice(0, 10).map((sentence, index) => ({
+    id: `demo-card-${index}`,
+    front: `Explain the following concept (Question ${index + 1})`,
+    back: sentence,
+    topic: 'Demo Practice',
+    hint: 'Recall the main idea from your study material.',
+  }))
+}
+
 export default function AIContent({
   materials = [],
   selectedMaterial = null,
@@ -38,6 +70,7 @@ export default function AIContent({
   )
   const [summary, setSummary] = useState(initialSummary)
   const [flashcards, setFlashcards] = useState(initialFlashcards)
+  const [currentCardIndex, setCurrentCardIndex] = useState(0)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState(null)
 
@@ -49,62 +82,90 @@ export default function AIContent({
 
   const availableMaterials = useMemo(() => {
     if (!selectedMaterial) return materials
-    const exists = materials.some((m) => m.id === selectedMaterial.id)
+
+    const exists = materials.some(
+      (material) => material.id === selectedMaterial.id
+    )
+
     return exists ? materials : [selectedMaterial, ...materials]
   }, [materials, selectedMaterial])
 
-  const backendReady = Boolean(generateSummary || generateFlashcards)
+  const currentMaterial = availableMaterials.find(
+    (material) => String(material.id ?? material.title) === String(currentMaterialId)
+  ) ?? null
 
   const handleMaterialChange = (event) => {
     const nextId = event.target.value
+
     setCurrentMaterialId(nextId)
+    setSummary(null)
+    setFlashcards([])
+    setCurrentCardIndex(0)
     setError(null)
-    if (onSelectMaterial) {
-      const found = availableMaterials.find((m) => m.id === nextId) ?? null
-      onSelectMaterial(found)
-    }
+
+    const found = availableMaterials.find(
+      (material) => String(material.id ?? material.title) === nextId
+    ) ?? null
+
+    onSelectMaterial?.(found)
   }
 
   const runAction = async (type) => {
     setActiveTab(type)
     setError(null)
 
-    const handler = type === 'summary' ? generateSummary : generateFlashcards
-
-    if (availableMaterials.length > 0 && !currentMaterialId) {
+    if (!currentMaterial) {
       setError({
         title: 'Select a study material',
-        message: 'Choose a study material first before generating AI study content.',
+        message: 'Please select a study material before generating content.',
       })
       return
     }
 
-    if (!handler) {
+    const text = getMaterialText(currentMaterial)
+
+    if (!text && !(type === 'summary' ? generateSummary : generateFlashcards)) {
       setError({
-        title: 'Backend endpoint not available',
-        message: `AI ${type === 'summary' ? 'summary' : 'flashcard'} generation cannot run yet because no endpoint is defined in API_CONTRACT.md.`,
+        title: 'No readable text available',
+        message:
+          'This material does not contain extracted text. PDF text extraction requires backend processing.',
       })
       return
     }
 
     setIsLoading(true)
+
     try {
-      const result = await handler(currentMaterialId)
       if (type === 'summary') {
-        setSummary(hasSummaryContent(result) ? result : null)
+        const result = generateSummary
+          ? await generateSummary(currentMaterialId)
+          : createDemoSummary(currentMaterial, text)
+
+        setSummary(result)
       } else {
-        setFlashcards(Array.isArray(result) ? result : result?.flashcards ?? result?.cards ?? [])
+        const result = generateFlashcards
+          ? await generateFlashcards(currentMaterialId)
+          : createDemoFlashcards(text)
+
+        const cards = Array.isArray(result)
+          ? result
+          : result?.flashcards ?? result?.cards ?? []
+
+        setFlashcards(cards)
+        setCurrentCardIndex(0)
       }
     } catch (err) {
       setError({
-        title: `Unable to generate ${type === 'summary' ? 'summary' : 'flashcards'}`,
+        title: `Unable to generate ${type}`,
         code: err?.code,
-        message: err?.message || 'An unexpected error occurred while contacting the API.',
+        message: err?.message || 'An unexpected error occurred.',
       })
     } finally {
       setIsLoading(false)
     }
   }
+
+  const currentCard = flashcards[currentCardIndex]
 
   return (
     <section className="page-section" aria-labelledby="page-heading">
@@ -114,17 +175,15 @@ export default function AIContent({
           AI Content
         </h2>
         <p className="page-subtitle">
-          Turn your study materials into concise summaries and interactive active-recall flashcards.
+          Turn your study materials into summaries and interactive flashcards.
         </p>
       </header>
 
-      {!backendReady && (
-        <div className="integration-banner" role="note">
-          <strong>Backend integration pending:</strong> No AI summary or flashcard endpoints are defined in{' '}
-          <code>API_CONTRACT.md</code> yet. UI sections and response handling are ready via{' '}
-          <code>apiFetch</code>.
-        </div>
-      )}
+      <div className="integration-banner" role="note">
+        <strong>Demo mode:</strong> Without backend AI endpoints, sample
+        summaries and flashcards are generated from available study text.
+        Real AI generation requires backend integration.
+      </div>
 
       <div className="page-card ai-controls-card">
         <div className="ai-controls-grid">
@@ -132,6 +191,7 @@ export default function AIContent({
             <label htmlFor="ai-material-select" className="form-label">
               Target Study Material
             </label>
+
             <select
               id="ai-material-select"
               className="form-select"
@@ -141,13 +201,17 @@ export default function AIContent({
             >
               <option value="">
                 {availableMaterials.length === 0
-                  ? 'No study materials available yet'
-                  : 'Select a study material…'}
+                  ? 'No study materials available'
+                  : 'Select a study material...'}
               </option>
+
               {availableMaterials.map((item) => (
-                <option key={item.id ?? item.title} value={item.id ?? item.title}>
+                <option
+                  key={item.id ?? item.title}
+                  value={item.id ?? item.title}
+                >
                   {item.title || item.name}
-                  {item.subject ? ` — ${item.subject}` : ''}
+                  {item.subject ? ` - ${item.subject}` : ''}
                 </option>
               ))}
             </select>
@@ -162,6 +226,7 @@ export default function AIContent({
             >
               Generate Summary
             </button>
+
             <button
               type="button"
               className="btn btn--secondary"
@@ -183,10 +248,14 @@ export default function AIContent({
             aria-selected={activeTab === 'summary'}
             aria-controls="panel-summary"
             className={`tab-btn${activeTab === 'summary' ? ' tab-btn--active' : ''}`}
-            onClick={() => setActiveTab('summary')}
+            onClick={() => {
+              setActiveTab('summary')
+              setError(null)
+            }}
           >
             Summary
           </button>
+
           <button
             type="button"
             role="tab"
@@ -194,9 +263,12 @@ export default function AIContent({
             aria-selected={activeTab === 'flashcards'}
             aria-controls="panel-flashcards"
             className={`tab-btn${activeTab === 'flashcards' ? ' tab-btn--active' : ''}`}
-            onClick={() => setActiveTab('flashcards')}
+            onClick={() => {
+              setActiveTab('flashcards')
+              setError(null)
+            }}
           >
-            Flashcards{flashcards.length > 0 ? ` (${flashcards.length})` : ''}
+          Flashcards
           </button>
         </div>
 
@@ -208,24 +280,15 @@ export default function AIContent({
         >
           {isLoading ? (
             <LoadingState
-              title={
-                activeTab === 'summary'
-                  ? 'Generating summary…'
-                  : 'Generating flashcards…'
-              }
-              message="Preparing your AI study aid."
+              title={`Generating ${activeTab}...`}
+              message="Preparing your study content."
             />
           ) : error ? (
             <ErrorState
               title={error.title}
               code={error.code}
               message={error.message}
-              onRetry={
-                (activeTab === 'summary' && generateSummary) ||
-                (activeTab === 'flashcards' && generateFlashcards)
-                  ? () => runAction(activeTab)
-                  : undefined
-              }
+              onRetry={() => runAction(activeTab)}
               onDismiss={() => setError(null)}
             />
           ) : activeTab === 'summary' ? (
@@ -234,44 +297,49 @@ export default function AIContent({
             ) : (
               <EmptyState
                 title="No summary generated yet"
-                description="Select a study material and choose Generate Summary once the summary endpoint is connected."
-                actionLabel={
-                  availableMaterials.length === 0 && onNavigate
-                    ? 'Go to Study Material'
-                    : undefined
-                }
-                onAction={
-                  availableMaterials.length === 0 && onNavigate
-                    ? () => onNavigate('study-material')
-                    : undefined
-                }
+                description="Select a study material and click Generate Summary."
+                actionLabel={!availableMaterials.length ? 'Go to Study Material' : undefined}
+                onAction={() => onNavigate?.('study-material')}
               />
             )
-          ) : flashcards.length > 0 ? (
-            <div className="flashcards-grid">
-              {flashcards.map((card, index) => (
-                <Flashcard
-                  key={card.id ?? `${index}-${card.front ?? card.question}`}
-                  card={card}
-                  index={index}
-                  total={flashcards.length}
-                />
-              ))}
+          ) : currentCard ? (
+            <div className="flashcard-workspace">
+              <Flashcard
+                card={currentCard}
+                index={currentCardIndex}
+                total={flashcards.length}
+              />
+
+              <div className="ai-action-buttons" style={{ marginTop: '1rem' }}>
+                <button
+                  type="button"
+                  className="btn btn--secondary"
+                  disabled={currentCardIndex === 0}
+                  onClick={() => setCurrentCardIndex((index) => index - 1)}
+                >
+                  Previous
+                </button>
+
+                <span className="flashcard-counter" aria-live="polite">
+                  {currentCardIndex + 1} of {flashcards.length}
+                </span>
+
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  disabled={currentCardIndex === flashcards.length - 1}
+                  onClick={() => setCurrentCardIndex((index) => index + 1)}
+                >
+                  Next
+                </button>
+              </div>
             </div>
           ) : (
             <EmptyState
               title="No flashcards generated yet"
-              description="Select a study material and choose Generate Flashcards to practise active recall."
-              actionLabel={
-                availableMaterials.length === 0 && onNavigate
-                  ? 'Go to Study Material'
-                  : undefined
-              }
-              onAction={
-                availableMaterials.length === 0 && onNavigate
-                  ? () => onNavigate('study-material')
-                  : undefined
-              }
+              description="Select a study material and click Generate Flashcards."
+              actionLabel={!availableMaterials.length ? 'Go to Study Material' : undefined}
+              onAction={() => onNavigate?.('study-material')}
             />
           )}
         </div>

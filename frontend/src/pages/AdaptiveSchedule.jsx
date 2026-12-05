@@ -4,6 +4,7 @@ import ScheduleDay from '../components/ScheduleDay'
 import LoadingState from '../components/LoadingState'
 import EmptyState from '../components/EmptyState'
 import ErrorState from '../components/ErrorState'
+import { createDemoSchedule } from '../utils/demoSchedule'
 
 function normalizeDays(schedule) {
   if (!schedule) return []
@@ -20,6 +21,8 @@ export default function AdaptiveSchedule({
   generateSchedule,
   toggleTaskStatus,
   initialSchedule = null,
+  materials = [],
+  onScheduleChange,
 }) {
   const [schedule, setSchedule] = useState(initialSchedule)
   const [isLoading, setIsLoading] = useState(Boolean(loadSchedule))
@@ -51,54 +54,72 @@ export default function AdaptiveSchedule({
     }
   }, [loadSchedule, fetchSchedule])
 
-  const handleGenerate = generateSchedule
-    ? async (params) => {
-        setIsGenerating(true)
-        setError(null)
-        try {
-          const created = await generateSchedule(params)
-          setSchedule(created)
-        } finally {
-          setIsGenerating(false)
-        }
-      }
-    : undefined
+  const handleGenerate = async (params) => {
+    setIsGenerating(true)
+    setError(null)
+    try {
+      const created = generateSchedule
+        ? await generateSchedule(params)
+        : createDemoSchedule({ ...params, materials })
+      setSchedule(created)
+      onScheduleChange?.(created)
+    } catch (err) {
+      setError({
+        title: 'Unable to generate study schedule',
+        message: err?.message || 'Failed to generate your study schedule.',
+      })
+      throw err
+    } finally {
+      setIsGenerating(false)
+    }
+  }
 
-  const handleToggleTask = toggleTaskStatus
-    ? async (task) => {
-        const nextCompleted = !(task.completed || task.status === 'completed')
-        setUpdatingTaskId(task.id ?? null)
-        setError(null)
-        try {
-          const updated = await toggleTaskStatus(task, nextCompleted)
-          if (updated && (updated.days || Array.isArray(updated))) {
-            setSchedule(updated)
-          } else {
-            setSchedule((prev) => {
-              if (!prev) return prev
-              const currentDays = normalizeDays(prev)
-              const nextDays = currentDays.map((day) => ({
-                ...day,
-                tasks: (day.tasks ?? []).map((t) =>
-                  t.id === task.id
-                    ? { ...t, completed: nextCompleted, status: nextCompleted ? 'completed' : 'upcoming' }
-                    : t
-                ),
-              }))
-              return Array.isArray(prev) ? nextDays : { ...prev, days: nextDays }
-            })
-          }
-        } catch (err) {
-          setError({
-            title: 'Unable to update task',
-            code: err?.code,
-            message: err?.message || 'Failed to update study task status.',
-          })
-        } finally {
-          setUpdatingTaskId(null)
+  const handleToggleTask = async (task) => {
+    const nextCompleted = !(task.completed || task.status === 'completed')
+    setUpdatingTaskId(task.id ?? null)
+    setError(null)
+
+    try {
+      let nextSchedule
+
+      if (toggleTaskStatus) {
+        const updated = await toggleTaskStatus(task, nextCompleted)
+        if (updated && (updated.days || Array.isArray(updated))) {
+          nextSchedule = updated
         }
       }
-    : undefined
+
+      if (!nextSchedule) {
+        const currentDays = normalizeDays(schedule)
+        const nextDays = currentDays.map((day) => ({
+          ...day,
+          tasks: (day.tasks ?? []).map((t) =>
+            t.id === task.id
+              ? {
+                  ...t,
+                  completed: nextCompleted,
+                  status: nextCompleted ? 'completed' : 'upcoming',
+                }
+              : t
+          ),
+        }))
+        nextSchedule = Array.isArray(schedule)
+          ? nextDays
+          : { ...schedule, days: nextDays }
+      }
+
+      setSchedule(nextSchedule)
+      onScheduleChange?.(nextSchedule)
+    } catch (err) {
+      setError({
+        title: 'Unable to update task',
+        code: err?.code,
+        message: err?.message || 'Failed to update study task status.',
+      })
+    } finally {
+      setUpdatingTaskId(null)
+    }
+  }
 
   const days = useMemo(() => normalizeDays(schedule), [schedule])
 
@@ -112,6 +133,7 @@ export default function AdaptiveSchedule({
   }, [days])
 
   const backendReady = Boolean(loadSchedule || generateSchedule)
+  const demoMode = !loadSchedule && !generateSchedule
 
   return (
     <section className="page-section" aria-labelledby="page-heading">
@@ -125,11 +147,10 @@ export default function AdaptiveSchedule({
         </p>
       </header>
 
-      {!backendReady && (
+      {demoMode && (
         <div className="integration-banner" role="note">
-          <strong>Backend integration pending:</strong> No adaptive schedule endpoints are defined
-          in <code>API_CONTRACT.md</code> yet. Form validation, day-by-day layout, and task
-          progress UI are ready to connect via <code>apiFetch</code>.
+          <strong>Demo mode:</strong> Your study schedule is generated locally.
+          Schedule persistence and AI-based adaptation will be added during backend integration.
         </div>
       )}
 
@@ -137,14 +158,14 @@ export default function AdaptiveSchedule({
         <ScheduleForm
           onGenerate={handleGenerate}
           isGenerating={isGenerating}
-          backendReady={Boolean(generateSchedule)}
+          backendReady={true}
         />
       </div>
 
       {isLoading || isGenerating ? (
         <div className="page-card">
           <LoadingState
-            title={isGenerating ? 'Generating adaptive schedule…' : 'Loading study schedule…'}
+            title={isGenerating ? 'Generating adaptive schedule...' : 'Loading study schedule...'}
             message="Organising your upcoming revision sessions."
           />
         </div>

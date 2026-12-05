@@ -27,11 +27,11 @@ const SAMPLE_ANALYTICS = {
 }
 
 describe('Analytics page', () => {
-  it('renders heading, pending integration notice, and empty state by default', () => {
+  it('renders heading, demo notice, and empty state by default', () => {
     render(<Analytics />)
 
     expect(screen.getByRole('heading', { level: 2, name: 'Analytics' })).toBeInTheDocument()
-    expect(screen.getByText(/Backend integration pending/i)).toBeInTheDocument()
+    expect(screen.getByText(/Demo mode/i)).toBeInTheDocument()
     expect(screen.getByText('No analytics data available yet')).toBeInTheDocument()
   })
 
