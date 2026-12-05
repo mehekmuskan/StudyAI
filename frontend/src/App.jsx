@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { ApiError, fetchHealth } from './utils/api'
+import { ApiError, evaluateQuiz, fetchHealth, generateQuiz } from './utils/api'
 import Navbar from './components/Navbar'
 import Dashboard from './pages/Dashboard'
 import StudyMaterial from './pages/StudyMaterial'
@@ -194,6 +194,8 @@ export default function App() {
   const quizProps = activePage === 'quiz'
     ? {
         materials: demoMaterials,
+        generateAiQuiz: generateQuiz,
+        submitQuiz: evaluateQuiz,
         onQuizComplete: handleQuizComplete,
       }
     : {}

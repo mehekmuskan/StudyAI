@@ -79,6 +79,12 @@ export default function Dashboard({
                 <span className="health-stat-value">{healthData.status}</span>
               </div>
             )}
+            {healthData?.storage && (
+              <div className="health-stat">
+                <span className="kpi-label">Storage Mode</span>
+                <span className="health-stat-value">{healthData.storage}</span>
+              </div>
+            )}
           </div>
         )}
       </div>

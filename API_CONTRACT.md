@@ -55,6 +55,8 @@ HTTP status is `4xx` or `5xx`.
 | `MISSING_FIELDS` | 422 | Required field(s) absent or empty |
 | `VALIDATION_ERROR` | 422 | Field value fails domain rule |
 | `UNAUTHORIZED` | 401 | Missing or invalid auth token |
+| `AI_GENERATION_FAILED` | 502 | Upstream Groq AI response failed or returned invalid output |
+| `AI_SERVICE_UNAVAILABLE` | 503 | `GROQ_API_KEY` is not configured on the server |
 | `INTERNAL_ERROR` | 500 | Unhandled server exception |
 
 Add new codes here when you introduce them. Keep codes uppercase and underscore-separated.
@@ -68,8 +70,29 @@ Liveness check. No auth required.
 
 **Response `200`**
 ```json
-{ "success": true, "data": { "service": "StudyAI API", "status": "ok" } }
+{ "success": true, "data": { "service": "StudyAI API", "status": "ok", "storage": "firestore | local_json" } }
 ```
+
+### `POST /api/quiz/generate`
+Generate an AI quiz from study material text via Groq and persist it.
+
+**Request JSON**
+```json
+{ "material_text": "...", "question_type": "mcq | true_false | short_answer", "num_questions": 3 }
+```
+**Response `201`** returns `{ quiz_id, question_type, num_questions, questions: [{ id, question, type, topic, options? }] }` (answer keys omitted).
+
+### `POST /api/quiz/evaluate`
+Evaluate answers for a generated quiz and persist the attempt.
+
+**Request JSON**
+```json
+{ "quiz_id": "...", "answers": { "q1": "..." } }
+```
+**Response `200`** returns `{ attempt_id, quiz_id, total_score, total_questions, percentage, results, topic_performance, weak_topics, evaluated_at }`.
+
+### `GET /api/quiz/<quiz_id>`
+Retrieve a previously generated quiz without answer keys.
 
 ---
 

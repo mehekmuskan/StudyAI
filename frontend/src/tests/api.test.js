@@ -3,8 +3,11 @@ import {
   apiFetch,
   ApiError,
   deleteStudyMaterial,
+  evaluateQuiz,
   fetchHealth,
   fetchMaterials,
+  fetchQuiz,
+  generateQuiz,
   setUnauthorizedHandler,
   uploadStudyMaterial,
 } from '../utils/api'
@@ -192,5 +195,94 @@ describe('apiFetch', () => {
       '/api/materials/mat%2F1',
       expect.objectContaining({ method: 'DELETE' })
     )
+  })
+
+  it('generateQuiz posts to /api/quiz/generate and normalizes quiz fields', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      status: 201,
+      json: async () => ({
+        success: true,
+        data: {
+          quiz_id: 'q-123',
+          question_type: 'mcq',
+          num_questions: 1,
+          questions: [
+            { id: 'q1', question: 'What is ATP?', type: 'mcq', topic: 'Biology', options: ['A', 'B', 'C', 'D'] },
+          ],
+        },
+      }),
+    })
+
+    const quiz = await generateQuiz({
+      materialText: 'ATP is the energy currency of the cell.',
+      questionType: 'mcq',
+      numQuestions: 1,
+    })
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      '/api/quiz/generate',
+      expect.objectContaining({ method: 'POST' })
+    )
+    expect(quiz.id).toBe('q-123')
+    expect(quiz.questions[0].prompt).toBe('What is ATP?')
+  })
+
+  it('evaluateQuiz posts to /api/quiz/evaluate and maps score/results fields', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      status: 200,
+      json: async () => ({
+        success: true,
+        data: {
+          attempt_id: 'att-1',
+          quiz_id: 'q-123',
+          total_score: 1,
+          total_questions: 1,
+          percentage: 100,
+          weak_topics: [],
+          topic_performance: [],
+          results: [
+            {
+              question_id: 'q1',
+              question: 'What is ATP?',
+              user_answer: 'A',
+              correct_answer: 'A',
+              is_correct: true,
+              explanation: 'Energy carrier.',
+            },
+          ],
+        },
+      }),
+    })
+
+    const result = await evaluateQuiz({ quizId: 'q-123', answers: { q1: 'A' } })
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      '/api/quiz/evaluate',
+      expect.objectContaining({ method: 'POST' })
+    )
+    expect(result.score).toBe(1)
+    expect(result.total).toBe(1)
+    expect(result.percentage).toBe(100)
+    expect(result.results[0]).toMatchObject({
+      questionId: 'q1',
+      prompt: 'What is ATP?',
+      userAnswer: 'A',
+      correctAnswer: 'A',
+      correct: true,
+    })
+  })
+
+  it('fetchQuiz calls GET /api/quiz/:id', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      status: 200,
+      json: async () => ({
+        success: true,
+        data: { quiz_id: 'q-123', question_type: 'mcq', num_questions: 0, questions: [] },
+      }),
+    })
+
+    const quiz = await fetchQuiz('q-123')
+    expect(fetchSpy).toHaveBeenCalledWith('/api/quiz/q-123', expect.any(Object))
+    expect(quiz.quizId).toBe('q-123')
   })
 })

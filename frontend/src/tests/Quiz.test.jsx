@@ -147,4 +147,37 @@ describe('Quiz page', () => {
       expect(screen.getByText('Biology Foundations')).toBeInTheDocument()
     })
   })
+
+  it('validates study text and generates an AI quiz when generateAiQuiz is provided', async () => {
+    const generateAiQuiz = vi.fn().mockResolvedValue({
+      ...SAMPLE_QUIZ,
+      id: 'ai-quiz-1',
+      title: 'AI Generated Quiz',
+    })
+
+    render(<Quiz generateAiQuiz={generateAiQuiz} submitQuiz={vi.fn()} />)
+
+    fireEvent.change(screen.getByLabelText(/Study Material Text/i), {
+      target: { value: 'Too short' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Generate AI Quiz' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/at least 30 characters/i)
+    expect(generateAiQuiz).not.toHaveBeenCalled()
+
+    fireEvent.change(screen.getByLabelText(/Study Material Text/i), {
+      target: { value: 'Mitochondria produce ATP through cellular respiration inside eukaryotic cells.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Generate AI Quiz' }))
+
+    await waitFor(() => {
+      expect(generateAiQuiz).toHaveBeenCalledWith({
+        materialText: 'Mitochondria produce ATP through cellular respiration inside eukaryotic cells.',
+        questionType: 'mcq',
+        numQuestions: 3,
+        title: 'AI Generated Quiz',
+        topic: undefined,
+      })
+    })
+    expect(await screen.findByText('Question 1 of 3')).toBeInTheDocument()
+  })
 })

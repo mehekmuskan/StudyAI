@@ -126,3 +126,112 @@ export function deleteStudyMaterial(materialId, options = {}) {
     method: 'DELETE',
   })
 }
+
+function normalizeQuizPayload(data, meta = {}) {
+  if (!data || typeof data !== 'object') return data
+  const quizId = data.quiz_id ?? data.quizId ?? data.id
+  const questionType = data.question_type ?? data.questionType ?? meta.questionType ?? 'mcq'
+  const questions = Array.isArray(data.questions)
+    ? data.questions.map((q) => ({
+        ...q,
+        prompt: q.prompt ?? q.question ?? '',
+      }))
+    : []
+
+  return {
+    ...data,
+    id: quizId,
+    quizId,
+    title: data.title ?? meta.title ?? 'AI Practice Quiz',
+    topic: data.topic ?? meta.topic ?? questionType.replace('_', ' ').toUpperCase(),
+    questionType,
+    questionCount: data.num_questions ?? questions.length,
+    questions,
+  }
+}
+
+function normalizeQuizEvaluation(data) {
+  if (!data || typeof data !== 'object') return data
+  const score = data.total_score ?? data.score ?? 0
+  const total = data.total_questions ?? data.total ?? 0
+  const percentage =
+    typeof data.percentage === 'number'
+      ? Math.round(data.percentage)
+      : total > 0
+        ? Math.round((score / total) * 100)
+        : 0
+
+  const weakTopics = Array.isArray(data.weak_topics) ? data.weak_topics : []
+  const results = Array.isArray(data.results)
+    ? data.results.map((item) => ({
+        ...item,
+        questionId: item.questionId ?? item.question_id,
+        prompt: item.prompt ?? item.question,
+        userAnswer: item.userAnswer ?? item.user_answer,
+        correctAnswer: item.correctAnswer ?? item.correct_answer,
+        correct: item.correct ?? item.isCorrect ?? item.is_correct,
+        isCorrect: item.isCorrect ?? item.is_correct,
+      }))
+    : []
+
+  const feedback =
+    data.feedback ??
+    (weakTopics.length > 0
+      ? `Review suggested for: ${weakTopics.join(', ')}.`
+      : percentage === 100
+        ? 'Excellent! You answered every question correctly.'
+        : 'Quiz evaluated. Review the question breakdown below.')
+
+  return {
+    ...data,
+    score,
+    total,
+    percentage,
+    feedback,
+    weakTopics,
+    topicPerformance: data.topic_performance ?? data.topicPerformance ?? [],
+    results,
+  }
+}
+
+/**
+ * Generates an AI quiz from study text via POST /api/quiz/generate.
+ */
+export async function generateQuiz(
+  { materialText, questionType = 'mcq', numQuestions = 3, title, topic },
+  options = {}
+) {
+  const data = await apiFetch('/quiz/generate', {
+    ...options,
+    method: 'POST',
+    body: JSON.stringify({
+      material_text: materialText,
+      question_type: questionType,
+      num_questions: Number(numQuestions),
+    }),
+  })
+  return normalizeQuizPayload(data, { title, topic, questionType })
+}
+
+/**
+ * Evaluates submitted quiz answers via POST /api/quiz/evaluate.
+ */
+export async function evaluateQuiz({ quizId, answers }, options = {}) {
+  const data = await apiFetch('/quiz/evaluate', {
+    ...options,
+    method: 'POST',
+    body: JSON.stringify({
+      quiz_id: quizId,
+      answers,
+    }),
+  })
+  return normalizeQuizEvaluation(data)
+}
+
+/**
+ * Retrieves a public quiz by ID via GET /api/quiz/:id.
+ */
+export async function fetchQuiz(quizId, options = {}) {
+  const data = await apiFetch(`/quiz/${encodeURIComponent(quizId)}`, options)
+  return normalizeQuizPayload(data)
+}
