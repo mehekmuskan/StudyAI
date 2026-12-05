@@ -283,6 +283,8 @@ def test_generate_and_evaluate_short_answer(client):
 
 
 def test_firestore_client_falls_back_to_local_json_and_supports_firestore(tmp_path, monkeypatch):
+    monkeypatch.delenv("FIREBASE_PROJECT_ID", raising=False)
+    monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
     monkeypatch.setenv("STUDYAI_DATA_DIR", str(tmp_path))
     firestore_client.reset_firestore_cache()
 

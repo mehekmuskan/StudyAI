@@ -20,6 +20,7 @@ export default function AdaptiveSchedule({
   loadSchedule,
   generateSchedule,
   toggleTaskStatus,
+  onAdaptSchedule,
   initialSchedule = null,
   materials = [],
   onScheduleChange,
@@ -121,6 +122,28 @@ export default function AdaptiveSchedule({
     }
   }
 
+  const handleAdapt = async () => {
+    const scheduleId = schedule?.scheduleId ?? schedule?.schedule_id ?? schedule?.id
+    if (!onAdaptSchedule || !scheduleId) return
+    setIsGenerating(true)
+    setError(null)
+    try {
+      const adapted = await onAdaptSchedule(scheduleId)
+      if (adapted) {
+        setSchedule(adapted)
+        onScheduleChange?.(adapted)
+      }
+    } catch (err) {
+      setError({
+        title: 'Unable to adapt schedule',
+        code: err?.code,
+        message: err?.message || 'Failed to adapt your study schedule.',
+      })
+    } finally {
+      setIsGenerating(false)
+    }
+  }
+
   const days = useMemo(() => normalizeDays(schedule), [schedule])
 
   const progressStats = useMemo(() => {
@@ -203,6 +226,16 @@ export default function AdaptiveSchedule({
               <span className="meta-pill">
                 {progressStats.completed} / {progressStats.total} tasks completed ({progressStats.percent}%)
               </span>
+              {onAdaptSchedule && (schedule?.scheduleId || schedule?.schedule_id) && (
+                <button
+                  type="button"
+                  className="btn btn--secondary"
+                  onClick={handleAdapt}
+                  disabled={isGenerating}
+                >
+                  Adapt to Weak Topics
+                </button>
+              )}
             </div>
 
             <div

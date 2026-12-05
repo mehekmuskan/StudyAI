@@ -7,6 +7,8 @@ export default function SummaryCard({ summary }) {
   const title = isStringSummary ? 'Generated Summary' : summary.title || 'Generated Summary'
   const style = isStringSummary ? null : summary.style
   const keyPoints = isStringSummary ? [] : summary.keyPoints || summary.key_points || []
+  const concepts = isStringSummary ? [] : summary.concepts || []
+  const takeaways = isStringSummary ? [] : summary.takeaways || []
   const materialTitle = isStringSummary ? null : summary.materialTitle
 
   return (
@@ -27,6 +29,31 @@ export default function SummaryCard({ summary }) {
           <ul className="planned-list">
             {keyPoints.map((point, idx) => (
               <li key={`${idx}-${point}`}>{point}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {concepts.length > 0 && (
+        <div className="summary-keypoints">
+          <h4 className="summary-keypoints-heading">Key Concepts</h4>
+          <ul className="planned-list">
+            {concepts.map((c, idx) => (
+              <li key={`${idx}-${c.term}`}>
+                <strong>{c.term}</strong>
+                {c.definition ? `: ${c.definition}` : ''}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {takeaways.length > 0 && (
+        <div className="summary-keypoints">
+          <h4 className="summary-keypoints-heading">Exam Takeaways</h4>
+          <ul className="planned-list">
+            {takeaways.map((t, idx) => (
+              <li key={`${idx}-${t}`}>{t}</li>
             ))}
           </ul>
         </div>

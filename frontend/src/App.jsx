@@ -1,5 +1,25 @@
 import { useState, useEffect, useCallback } from 'react'
-import { ApiError, evaluateQuiz, fetchHealth, generateQuiz } from './utils/api'
+import {
+  adaptSchedule,
+  ApiError,
+  createSchedule,
+  deleteStudyMaterial,
+  evaluateQuiz,
+  fetchAnalytics,
+  fetchHealth,
+  fetchMaterials,
+  fetchSchedules,
+  generateFlashcards,
+  generateQuiz,
+  generateSummary,
+  loginUser,
+  normalizeMaterial,
+  registerUser,
+  setUnauthorizedHandler,
+  updateFlashcardMastery,
+  updateScheduleTask,
+  uploadStudyMaterial,
+} from './utils/api'
 import Navbar from './components/Navbar'
 import Dashboard from './pages/Dashboard'
 import StudyMaterial from './pages/StudyMaterial'
@@ -7,7 +27,6 @@ import AIContent from './pages/AIContent'
 import Quiz from './pages/Quiz'
 import AdaptiveSchedule from './pages/AdaptiveSchedule'
 import Analytics from './pages/Analytics'
-import { buildDemoAnalytics } from './utils/demoAnalytics'
 
 const NAV_ITEMS = [
   {
@@ -51,84 +70,49 @@ const PAGE_COMPONENTS = {
   analytics: Analytics,
 }
 
-function buildExcerpt(text, maxLength = 180) {
-  const normalized = String(text || '').replace(/\s+/g, ' ').trim()
-  if (!normalized) return ''
-  return normalized.length > maxLength ? `${normalized.slice(0, maxLength)}...` : normalized
+const TOKEN_STORAGE_KEY = 'studyai_token'
+const USER_STORAGE_KEY = 'studyai_user'
+
+function readStoredAuth() {
+  try {
+    const token = localStorage.getItem(TOKEN_STORAGE_KEY) || ''
+    const rawUser = localStorage.getItem(USER_STORAGE_KEY)
+    const user = rawUser ? JSON.parse(rawUser) : null
+    return { token, user }
+  } catch {
+    return { token: '', user: null }
+  }
 }
 
-async function createLocalDemoMaterial(payload) {
-  const id = `demo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-  const createdAt = new Date().toISOString()
-
-  if (payload.mode === 'text') {
-    return {
-      id,
-      title: payload.title,
-      subject: payload.subject || '',
-      type: 'text',
-      fileName: null,
-      fileSize: null,
-      excerpt: buildExcerpt(payload.content),
-      content: payload.content,
-      createdAt,
-      isDemo: true,
-      processingNote: 'Stored locally in demo mode (pasted notes).',
+function writeStoredAuth(token, user) {
+  try {
+    if (token && user) {
+      localStorage.setItem(TOKEN_STORAGE_KEY, token)
+      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user))
+    } else {
+      localStorage.removeItem(TOKEN_STORAGE_KEY)
+      localStorage.removeItem(USER_STORAGE_KEY)
     }
-  }
-
-  const file = payload.file
-  const fileName = file?.name || 'document'
-  const extMatch = fileName.toLowerCase().match(/\.(pdf|txt|md)$/)
-  const fileType = extMatch ? extMatch[1] : 'file'
-
-  let excerpt = ''
-  let rawText = ''
-  let processingNote = 'Stored locally in demo mode.'
-
-  if (fileType === 'pdf') {
-    // PDF text extraction requires backend processing; store metadata honestly in demo mode.
-    processingNote =
-      'Stored locally in demo mode (metadata only - PDF text extraction requires backend processing).'
-  } else if (file && typeof file.text === 'function') {
-    try {
-      rawText = await file.text()
-      excerpt = buildExcerpt(rawText)
-      processingNote = 'Stored locally in demo mode (plain-text preview).'
-    } catch {
-      processingNote = 'Stored locally in demo mode (file metadata).'
-    }
-  }
-
-  return {
-    id,
-    title: payload.title,
-    subject: payload.subject || '',
-    type: fileType,
-    fileName,
-    fileSize: typeof file?.size === 'number' ? file.size : null,
-    excerpt,
-    content: rawText,
-    createdAt,
-    isDemo: true,
-    processingNote,
+  } catch {
+    // Ignore storage errors in restricted environments
   }
 }
 
 /**
- * Root component - thin integration shell.
- * Preserves backend health check and manages top-level page navigation.
+ * Root component - integration shell connecting React modules to Flask REST APIs.
  */
 export default function App() {
+  const initialAuth = readStoredAuth()
+  const [authToken, setAuthToken] = useState(initialAuth.token)
+  const [currentUser, setCurrentUser] = useState(initialAuth.user)
   const [apiStatus, setApiStatus] = useState('checking...')
   const [healthData, setHealthData] = useState(null)
   const [healthError, setHealthError] = useState(null)
   const [activePage, setActivePage] = useState('dashboard')
   const [selectedMaterial, setSelectedMaterial] = useState(null)
-  // Temporary Milestone 2.1 local demo store until /api/materials backend routes are implemented.
-  const [demoMaterials, setDemoMaterials] = useState([])
-  const [demoSchedule, setDemoSchedule] = useState(null)
-  const [quizAttempts, setQuizAttempts] = useState([])
+  const [materials, setMaterials] = useState([])
+  const [materialsLoaded, setMaterialsLoaded] = useState(false)
+  const [activeSchedule, setActiveSchedule] = useState(null)
 
   const checkHealth = useCallback(async () => {
     setApiStatus('checking...')
@@ -158,61 +142,205 @@ export default function App() {
     checkHealth()
   }, [checkHealth])
 
+  const handleLogout = useCallback(() => {
+    setAuthToken('')
+    setCurrentUser(null)
+    writeStoredAuth('', null)
+    setMaterials([])
+    setMaterialsLoaded(false)
+    setSelectedMaterial(null)
+    setActiveSchedule(null)
+  }, [])
+
+  useEffect(() => {
+    setUnauthorizedHandler(handleLogout)
+    return () => setUnauthorizedHandler(null)
+  }, [handleLogout])
+
+  const handleLogin = useCallback(async ({ email, password }) => {
+    const result = await loginUser({ email, password })
+    setAuthToken(result.token)
+    setCurrentUser(result.user)
+    writeStoredAuth(result.token, result.user)
+    setMaterials([])
+    setMaterialsLoaded(false)
+    setSelectedMaterial(null)
+    setActiveSchedule(null)
+    return result
+  }, [])
+
+  const handleRegister = useCallback(async ({ name, email, password }) => {
+    const result = await registerUser({ name, email, password })
+    setAuthToken(result.token)
+    setCurrentUser(result.user)
+    writeStoredAuth(result.token, result.user)
+    setMaterials([])
+    setMaterialsLoaded(false)
+    setSelectedMaterial(null)
+    setActiveSchedule(null)
+    return result
+  }, [])
+
+  const apiOptions = authToken ? { token: authToken } : {}
+
+  const handleLoadMaterials = useCallback(async () => {
+    const data = await fetchMaterials(authToken ? { token: authToken } : {})
+    const rawList = Array.isArray(data) ? data : data?.materials ?? []
+    const normalized = rawList.map(normalizeMaterial)
+    setMaterials(normalized)
+    setMaterialsLoaded(true)
+    return normalized
+  }, [authToken])
+
+  useEffect(() => {
+    if (
+      !materialsLoaded &&
+      (activePage === 'ai-content' || activePage === 'quiz')
+    ) {
+      handleLoadMaterials().catch(() => {
+        // Silent background preload; pages remain usable with pasted text
+      })
+    }
+  }, [activePage, materialsLoaded, handleLoadMaterials])
+
+  const handleUploadMaterial = useCallback(
+    async (payload) => {
+      const created = normalizeMaterial(
+        await uploadStudyMaterial(payload, authToken ? { token: authToken } : {})
+      )
+      setMaterials((prev) => [created, ...prev])
+      setMaterialsLoaded(true)
+      return created
+    },
+    [authToken]
+  )
+
+  const handleDeleteMaterial = useCallback(
+    async (materialId) => {
+      await deleteStudyMaterial(materialId, authToken ? { token: authToken } : {})
+      setMaterials((prev) =>
+        prev.filter((item) => (item.id ?? item.materialId ?? item.title) !== materialId)
+      )
+      setSelectedMaterial((prev) => (prev?.id === materialId ? null : prev))
+    },
+    [authToken]
+  )
+
   const handleOpenAIContent = (material) => {
     setSelectedMaterial(material)
     setActivePage('ai-content')
   }
 
-  const handleQuizComplete = (attempt) => {
-    setQuizAttempts((prev) => [...prev, attempt])
-  }
+  const handleLoadSchedule = useCallback(async () => {
+    const schedules = await fetchSchedules(authToken ? { token: authToken } : {})
+    const latest = schedules[0] ?? null
+    setActiveSchedule(latest)
+    return latest
+  }, [authToken])
 
-  // Temporary local demo handlers for Milestone 2.1; replace with uploadStudyMaterial / deleteStudyMaterial from ./utils/api when backend /api/materials exists.
-  const handleUploadMaterial = async (payload) => {
-    const created = await createLocalDemoMaterial(payload)
-    setDemoMaterials((prev) => [created, ...prev])
-    return created
-  }
+  const handleGenerateSchedule = useCallback(
+    async (params) => {
+      const created = await createSchedule(params, authToken ? { token: authToken } : {})
+      setActiveSchedule(created)
+      return created
+    },
+    [authToken]
+  )
 
-  const handleDeleteMaterial = async (materialId) => {
-    setDemoMaterials((prev) =>
-      prev.filter((item) => (item.id ?? item.materialId ?? item.title) !== materialId)
-    )
-    setSelectedMaterial((prev) => (prev?.id === materialId ? null : prev))
-  }
+  const handleToggleScheduleTask = useCallback(
+    async (task, nextCompleted) => {
+      const scheduleId =
+        activeSchedule?.scheduleId ?? activeSchedule?.schedule_id ?? activeSchedule?.id
+      if (!scheduleId || !task?.id) return null
+      const updated = await updateScheduleTask(
+        {
+          scheduleId,
+          taskId: task.id,
+          status: nextCompleted ? 'completed' : 'pending',
+        },
+        authToken ? { token: authToken } : {}
+      )
+      setActiveSchedule(updated)
+      return updated
+    },
+    [activeSchedule, authToken]
+  )
+
+  const handleAdaptSchedule = useCallback(
+    async (scheduleId) => {
+      const adapted = await adaptSchedule(scheduleId, authToken ? { token: authToken } : {})
+      setActiveSchedule(adapted)
+      return adapted
+    },
+    [authToken]
+  )
+
+  const handleLoadAnalytics = useCallback(
+    () => fetchAnalytics(authToken ? { token: authToken } : {}),
+    [authToken]
+  )
 
   const studyMaterialProps =
     activePage === 'study-material'
       ? {
-          materials: demoMaterials,
+          materials,
+          loadMaterials: handleLoadMaterials,
           uploadMaterial: handleUploadMaterial,
           deleteMaterial: handleDeleteMaterial,
-          isDemoMode: true,
+          isDemoMode: false,
         }
       : {}
 
-  const quizProps = activePage === 'quiz'
-    ? {
-        materials: demoMaterials,
-        generateAiQuiz: generateQuiz,
-        submitQuiz: evaluateQuiz,
-        onQuizComplete: handleQuizComplete,
-      }
-    : {}
+  const aiContentProps =
+    activePage === 'ai-content'
+      ? {
+          materials,
+          generateSummary: (materialId, style) =>
+            generateSummary({ materialId, style }, apiOptions),
+          generateFlashcards: (materialId) =>
+            generateFlashcards({ materialId }, apiOptions),
+          updateCardMastery: (params) => updateFlashcardMastery(params, apiOptions),
+        }
+      : {}
 
-  const analyticsProps = activePage === 'analytics'
-    ? {
-        initialAnalytics: buildDemoAnalytics(quizAttempts, demoSchedule),
-      }
-    : {}
+  const quizProps =
+    activePage === 'quiz'
+      ? {
+          materials,
+          generateAiQuiz: (params) => generateQuiz(params, apiOptions),
+          submitQuiz: (params) => evaluateQuiz(params, apiOptions),
+        }
+      : {}
 
-  const scheduleProps = activePage === 'adaptive-schedule'
-    ? {
-        materials: demoMaterials,
-        initialSchedule: demoSchedule,
-        onScheduleChange: setDemoSchedule,
-      }
-    : {}
+  const scheduleProps =
+    activePage === 'adaptive-schedule'
+      ? {
+          materials,
+          loadSchedule: handleLoadSchedule,
+          generateSchedule: handleGenerateSchedule,
+          toggleTaskStatus: handleToggleScheduleTask,
+          onAdaptSchedule: handleAdaptSchedule,
+          initialSchedule: activeSchedule,
+          onScheduleChange: setActiveSchedule,
+        }
+      : {}
+
+  const analyticsProps =
+    activePage === 'analytics'
+      ? {
+          loadAnalytics: handleLoadAnalytics,
+        }
+      : {}
+
+  const dashboardProps =
+    activePage === 'dashboard'
+      ? {
+          currentUser,
+          onLogin: handleLogin,
+          onRegister: handleRegister,
+          onLogout: handleLogout,
+        }
+      : {}
 
   const ActivePageComponent = PAGE_COMPONENTS[activePage] ?? Dashboard
 
@@ -223,6 +351,7 @@ export default function App() {
         activePage={activePage}
         onNavigate={setActivePage}
         apiStatus={apiStatus}
+        currentUser={currentUser}
       />
       <main className="main-content">
         <ActivePageComponent
@@ -236,10 +365,12 @@ export default function App() {
           selectedMaterialId={selectedMaterial?.id ?? ''}
           onSelectMaterial={setSelectedMaterial}
           onOpenAIContent={handleOpenAIContent}
+          {...dashboardProps}
           {...studyMaterialProps}
+          {...aiContentProps}
           {...quizProps}
-          {...analyticsProps}
           {...scheduleProps}
+          {...analyticsProps}
         />
       </main>
     </div>

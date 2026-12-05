@@ -110,7 +110,7 @@ export function uploadStudyMaterial(payload, options = {}) {
     method: 'POST',
     body: JSON.stringify({
       title: payload?.title ?? '',
-      subject: payload?.subject ?? '',
+      subject: payload?.subject?.trim() ? payload.subject.trim() : 'General',
       mode: 'text',
       content: payload?.content ?? '',
     }),
@@ -234,4 +234,249 @@ export async function evaluateQuiz({ quizId, answers }, options = {}) {
 export async function fetchQuiz(quizId, options = {}) {
   const data = await apiFetch(`/quiz/${encodeURIComponent(quizId)}`, options)
   return normalizeQuizPayload(data)
+}
+
+export function normalizeMaterial(item) {
+  if (!item || typeof item !== 'object') return item
+  const id = item.id ?? item.material_id ?? item.materialId
+  const content = item.content ?? ''
+  const normalized = content.replace(/\s+/g, ' ').trim()
+  const excerpt =
+    item.excerpt ?? (normalized.length > 180 ? `${normalized.slice(0, 180)}...` : normalized)
+
+  return {
+    ...item,
+    id,
+    materialId: item.material_id ?? id,
+    type: item.type ?? item.source_type ?? 'text',
+    sourceType: item.source_type ?? item.type ?? 'text',
+    fileName: item.fileName ?? item.filename ?? null,
+    createdAt: item.createdAt ?? item.created_at ?? null,
+    excerpt,
+  }
+}
+
+export async function generateSummary(
+  { materialId, materialText, style = 'concise_overview' },
+  options = {}
+) {
+  const payload = { style }
+  if (materialId) payload.material_id = materialId
+  if (materialText) payload.material_text = materialText
+
+  const data = await apiFetch('/summarizer/generate', {
+    ...options,
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return {
+    ...data,
+    id: data.summary_id ?? data.id,
+    content: data.overview ?? data.content ?? '',
+    keyPoints: data.key_points ?? data.keyPoints ?? [],
+  }
+}
+
+export async function fetchSummary(targetId, options = {}) {
+  const data = await apiFetch(`/summarizer/${encodeURIComponent(targetId)}`, options)
+  return {
+    ...data,
+    id: data.summary_id ?? data.id,
+    content: data.overview ?? data.content ?? '',
+    keyPoints: data.key_points ?? data.keyPoints ?? [],
+  }
+}
+
+export async function generateFlashcards(
+  { materialId, materialText, numCards = 5, title },
+  options = {}
+) {
+  const payload = { num_cards: Number(numCards) }
+  if (materialId) payload.material_id = materialId
+  if (materialText) payload.material_text = materialText
+  if (title) payload.title = title
+
+  const data = await apiFetch('/flashcards/generate', {
+    ...options,
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return {
+    ...data,
+    id: data.deck_id ?? data.id,
+    deckId: data.deck_id ?? data.id,
+    cards: Array.isArray(data.cards) ? data.cards : [],
+  }
+}
+
+export function updateFlashcardMastery({ deckId, cardId, masteryStatus }, options = {}) {
+  return apiFetch(
+    `/flashcards/${encodeURIComponent(deckId)}/cards/${encodeURIComponent(cardId)}`,
+    {
+      ...options,
+      method: 'PATCH',
+      body: JSON.stringify({ mastery_status: masteryStatus }),
+    }
+  )
+}
+
+export function normalizeSchedule(data) {
+  if (!data || typeof data !== 'object') return null
+  if (!data.schedule_id && !Array.isArray(data.tasks) && !Array.isArray(data.days)) {
+    return null
+  }
+  if (Array.isArray(data.days)) return data
+
+  const scheduleId = data.schedule_id ?? data.scheduleId ?? data.id
+  const grouped = new Map()
+  for (const t of data.tasks ?? []) {
+    const dayKey = t.date || 'Unscheduled'
+    if (!grouped.has(dayKey)) {
+      grouped.set(dayKey, [])
+    }
+    grouped.get(dayKey).push({
+      ...t,
+      title: t.task ?? t.title ?? t.topic ?? 'Study Task',
+      duration: t.duration_hours != null ? `${t.duration_hours}h` : t.duration,
+      completed: t.status === 'completed',
+    })
+  }
+
+  const days = Array.from(grouped.entries()).map(([dateStr, tasks], index) => ({
+    id: `${scheduleId || 'sch'}-${dateStr}-${index}`,
+    date: dateStr,
+    tasks,
+  }))
+
+  return {
+    ...data,
+    id: scheduleId,
+    scheduleId,
+    examDate: data.exam_date ?? data.examDate,
+    dailyHours: data.daily_hours ?? data.dailyHours,
+    days,
+  }
+}
+
+export async function fetchSchedules(options = {}) {
+  const data = await apiFetch('/schedule', options)
+  const list = Array.isArray(data) ? data : data?.schedules ?? []
+  return list.map(normalizeSchedule).filter(Boolean)
+}
+
+export async function createSchedule(
+  { examDate, dailyHours, preferences, goal, topics },
+  options = {}
+) {
+  const resolvedGoal = (goal || preferences || '').trim() || 'Exam Revision Plan'
+  const payload = {
+    goal: resolvedGoal.length >= 2 ? resolvedGoal : 'Exam Revision Plan',
+    exam_date: examDate,
+    daily_hours: dailyHours != null ? Number(dailyHours) : 2,
+  }
+  if (Array.isArray(topics) && topics.length > 0) {
+    payload.topics = topics
+  }
+  const data = await apiFetch('/schedule/generate', {
+    ...options,
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return normalizeSchedule(data)
+}
+
+export async function updateScheduleTask({ scheduleId, taskId, status }, options = {}) {
+  const data = await apiFetch(
+    `/schedule/${encodeURIComponent(scheduleId)}/tasks/${encodeURIComponent(taskId)}`,
+    {
+      ...options,
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }
+  )
+  return normalizeSchedule(data)
+}
+
+export async function adaptSchedule(scheduleId, options = {}) {
+  const data = await apiFetch(`/schedule/${encodeURIComponent(scheduleId)}/adapt`, {
+    ...options,
+    method: 'POST',
+  })
+  return normalizeSchedule(data)
+}
+
+export function normalizeAnalytics(data) {
+  if (!data || typeof data !== 'object' || !data.overview) return null
+
+  const attemptsCount = data.overview.total_quizzes_taken ?? 0
+  const totalTasks = data.schedule_progress?.total_tasks ?? 0
+  const totalMaterials = data.overview.total_materials ?? 0
+  const totalDecks = data.overview.total_flashcard_decks ?? 0
+  const hasActivity =
+    attemptsCount > 0 ||
+    totalTasks > 0 ||
+    totalMaterials > 0 ||
+    totalDecks > 0 ||
+    (data.recent_activity?.length ?? 0) > 0
+
+  if (!hasActivity) return {}
+
+  const quizAverage = attemptsCount > 0 ? data.overview.average_quiz_percentage : null
+  const scheduleAdherence =
+    totalTasks > 0 ? data.schedule_progress?.adherence_percentage : null
+  const masteryPct =
+    (data.flashcard_mastery?.total_cards ?? 0) > 0
+      ? data.flashcard_mastery.mastery_percentage
+      : null
+
+  const defaultRecommendation =
+    data.recommendations?.[0] || 'Review your study material and practise more questions.'
+
+  return {
+    ...data,
+    overallScore: quizAverage ?? scheduleAdherence ?? masteryPct,
+    quizAverage,
+    quizzesCompleted: attemptsCount,
+    studySessionsCompleted: data.schedule_progress?.completed_tasks ?? 0,
+    scheduleAdherence,
+    progressOverTime: (data.quiz_performance?.score_trend ?? []).map((entry, idx) => ({
+      label: `Quiz ${idx + 1}`,
+      score: entry.percentage ?? 0,
+      attempts: 1,
+    })),
+    topicPerformance: (data.topic_accuracy ?? []).map((tp) => ({
+      topic: tp.topic,
+      accuracy: tp.percentage ?? 0,
+      attempts: tp.total ?? 0,
+    })),
+    weakTopics: (data.weak_topics ?? []).map((topic) => ({
+      topic,
+      recommendation: defaultRecommendation,
+    })),
+  }
+}
+
+export async function fetchAnalytics(options = {}) {
+  const data = await apiFetch('/analytics', options)
+  return normalizeAnalytics(data)
+}
+
+export function registerUser({ name, email, password }, options = {}) {
+  return apiFetch('/auth/register', {
+    ...options,
+    method: 'POST',
+    body: JSON.stringify({ name, email, password }),
+  })
+}
+
+export function loginUser({ email, password }, options = {}) {
+  return apiFetch('/auth/login', {
+    ...options,
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  })
+}
+
+export function fetchCurrentUser(token, options = {}) {
+  return apiFetch('/auth/me', { ...options, token })
 }

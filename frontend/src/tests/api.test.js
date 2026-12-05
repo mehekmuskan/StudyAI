@@ -1,14 +1,24 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import {
+  adaptSchedule,
   apiFetch,
   ApiError,
+  createSchedule,
   deleteStudyMaterial,
   evaluateQuiz,
+  fetchAnalytics,
   fetchHealth,
   fetchMaterials,
   fetchQuiz,
+  fetchSchedules,
+  generateFlashcards,
   generateQuiz,
+  generateSummary,
+  loginUser,
+  registerUser,
   setUnauthorizedHandler,
+  updateFlashcardMastery,
+  updateScheduleTask,
   uploadStudyMaterial,
 } from '../utils/api'
 
@@ -182,6 +192,144 @@ describe('apiFetch', () => {
       mode: 'text',
       content: 'Cell division notes',
     })
+  })
+
+  it('generateSummary and generateFlashcards normalize backend payloads', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({
+        status: 201,
+        json: async () => ({
+          success: true,
+          data: {
+            summary_id: 's1',
+            title: 'Bio Summary',
+            overview: 'Cells are basic units.',
+            key_points: ['Point A'],
+            style: 'concise_overview',
+          },
+        }),
+      })
+      .mockResolvedValueOnce({
+        status: 201,
+        json: async () => ({
+          success: true,
+          data: {
+            deck_id: 'd1',
+            cards: [{ id: 'c1', front: 'Q', back: 'A', mastery_status: 'need_review' }],
+          },
+        }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: { deck_id: 'd1', card: { id: 'c1', mastery_status: 'mastered' } },
+        }),
+      })
+
+    const summary = await generateSummary({ materialId: 'm1', style: 'concise_overview' })
+    expect(summary).toMatchObject({ id: 's1', content: 'Cells are basic units.', keyPoints: ['Point A'] })
+
+    const deck = await generateFlashcards({ materialId: 'm1', numCards: 1 })
+    expect(deck.deckId).toBe('d1')
+    expect(deck.cards).toHaveLength(1)
+
+    const mastery = await updateFlashcardMastery({ deckId: 'd1', cardId: 'c1', masteryStatus: 'mastered' })
+    expect(mastery.card.mastery_status).toBe('mastered')
+  })
+
+  it('createSchedule, updateScheduleTask, adaptSchedule, and fetchSchedules map flat tasks to days', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({
+        status: 201,
+        json: async () => ({
+          success: true,
+          data: {
+            schedule_id: 'sch-1',
+            exam_date: '2026-12-20',
+            daily_hours: 2,
+            tasks: [
+              { id: 't1', date: '2026-12-10', topic: 'Bio', task: 'Review Bio', duration_hours: 2, status: 'pending' },
+            ],
+          },
+        }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: {
+            schedule_id: 'sch-1',
+            exam_date: '2026-12-20',
+            daily_hours: 2,
+            tasks: [
+              { id: 't1', date: '2026-12-10', topic: 'Bio', task: 'Review Bio', duration_hours: 2, status: 'completed' },
+            ],
+          },
+        }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: { schedules: [{ schedule_id: 'sch-1', exam_date: '2026-12-20', tasks: [] }] },
+        }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: { schedule_id: 'sch-1', exam_date: '2026-12-20', tasks: [] },
+        }),
+      })
+
+    const created = await createSchedule({ examDate: '2026-12-20', dailyHours: 2 })
+    expect(created.scheduleId).toBe('sch-1')
+    expect(created.days[0].tasks[0]).toMatchObject({ id: 't1', title: 'Review Bio', completed: false })
+
+    const updated = await updateScheduleTask({ scheduleId: 'sch-1', taskId: 't1', status: 'completed' })
+    expect(updated.days[0].tasks[0].completed).toBe(true)
+
+    const list = await fetchSchedules()
+    expect(list).toHaveLength(1)
+
+    const adapted = await adaptSchedule('sch-1')
+    expect(adapted.scheduleId).toBe('sch-1')
+  })
+
+  it('fetchAnalytics and auth helpers call expected endpoints', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: {
+            overview: { total_quizzes_taken: 1, average_quiz_percentage: 85, total_materials: 1, total_flashcard_decks: 0 },
+            quiz_performance: { score_trend: [{ percentage: 85 }] },
+            topic_accuracy: [{ topic: 'Bio', percentage: 85, total: 2 }],
+            weak_topics: [],
+            schedule_progress: { total_tasks: 0, completed_tasks: 0, adherence_percentage: 0 },
+            recommendations: ['Keep going'],
+          },
+        }),
+      })
+      .mockResolvedValueOnce({
+        status: 201,
+        json: async () => ({ success: true, data: { token: 'tok', user: { id: 'u1', email: 'a@b.com' } } }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        json: async () => ({ success: true, data: { token: 'tok', user: { id: 'u1', email: 'a@b.com' } } }),
+      })
+
+    const analytics = await fetchAnalytics()
+    expect(analytics).toMatchObject({ overallScore: 85, quizzesCompleted: 1 })
+
+    const reg = await registerUser({ name: 'A', email: 'a@b.com', password: 'secret' })
+    expect(reg.token).toBe('tok')
+
+    const log = await loginUser({ email: 'a@b.com', password: 'secret' })
+    expect(log.user.id).toBe('u1')
   })
 
   it('deleteStudyMaterial sends DELETE to /api/materials/:id', async () => {

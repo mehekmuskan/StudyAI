@@ -3,7 +3,7 @@ import { useState } from 'react'
 /**
  * Persistent responsive navigation sidebar/topbar for StudyAI.
  */
-export default function Navbar({ items, activePage, onNavigate, apiStatus }) {
+export default function Navbar({ items, activePage, onNavigate, apiStatus, currentUser = null }) {
   const [menuOpen, setMenuOpen] = useState(false)
 
   const handleSelect = (pageId) => {
@@ -53,6 +53,11 @@ export default function Navbar({ items, activePage, onNavigate, apiStatus }) {
       </nav>
 
       <div className="sidebar-footer">
+        {currentUser && (
+          <p className="api-status" style={{ marginBottom: '0.35rem' }}>
+            <strong>User:</strong> {currentUser.name || currentUser.email}
+          </p>
+        )}
         <p className="api-status">
           <strong>API:</strong> {apiStatus}
         </p>
